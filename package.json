@@ -1,0 +1,15 @@
+{
+  "name": "wickfall",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
+    "balance": "node tools/balance.js",
+    "test": "node tools/test.js",
+    "build:solo": "node tools/build-solo.js"
+  },
+  "dependencies": { "ws": "^8.18.0" },
+  "devDependencies": { "esbuild": "^0.24.0" }
+}

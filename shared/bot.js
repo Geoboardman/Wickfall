@@ -1,0 +1,107 @@
+// Bots press the same buttons a person does. They get no extra information beyond line of sight.
+import { TICK, TILE, MAP, BTN, MOBS } from './config.js';
+import { los } from './map.js';
+
+const RANGE = { warden: 42, cinder: 115, fletcher: 150, snuffer: 62, lampwright: 115, piper: 110 };
+const SHOT = { warden: 240, cinder: 150, fletcher: 420, snuffer: 270, lampwright: 210, piper: 175 };
+const REACH = { warden: 88, cinder: 160, fletcher: 230, snuffer: 130, lampwright: 200, piper: 180 };
+
+export function botInput(w, p) {
+  const armed = p.gear[0]?.w, f = p.fire, spd = Array.isArray(f.speed) ? f.speed[1] * .9 : f.speed, REACHP = armed ? Math.min(230, spd * f.life * .95) : REACH[p.cls], WANT = armed ? REACHP * .58 : RANGE[p.cls], SHOTP = armed ? spd : SHOT[p.cls];
+  const s = p.bs, inp = { mx: 0, my: 0, a: p.a, b: 0 }, k = w.k, R = w.R;
+  if (s.t === undefined) Object.assign(s, { t: Math.floor(R() * 9), side: R() < .5 ? 1 : -1, skill: .5 + R() * .5, ax: 0 });
+  s.t++;
+  // --- look
+  if (s.t % 6 === 0) {
+    let best = null, bd = 1e9;
+    for (const o of w.players.values()) if (o.alive && o.team !== p.team && !o.safe) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < (o.stealth ? 34 : k - (p.lastHit || -999) < 90 ? 210 : o.bot ? 85 : REACHP + 10) && d * .7 < bd && los(w.map, p.x, p.y, o.x, o.y)) { bd = d * .7; best = o; } }
+    for (const o of w.mobs.values()) if (o.team !== p.team && o.k !== 'bone') { const d = Math.hypot(o.x - p.x, o.y - p.y); if (MOBS[o.k].boss && p.st.tiers < (w.floor === 2 ? 99 : 7)) continue; if (d < 150 && d < bd && los(w.map, p.x, p.y, o.x, o.y)) { bd = d; best = o; } }
+    if (best !== s.foe) s.react = Math.round((.5 - s.skill * .3) * TICK);
+    s.foe = best; s.err = (R() - .5) * (.42 - s.skill * .26);
+    if (R() < .12) s.side *= -1;
+  }
+  if (s.react > 0) s.react--;
+  let foe = s.foe; if (foe && (foe.k ? !w.mobs.has(foe.id) : !foe.alive || !w.players.has(foe.id))) foe = s.foe = null;
+  const low = p.hp < p.max * .38, quiet = !foe && k - (p.lastHit || -999) > 60;
+  if ((low || (quiet && p.hp < p.max * .6)) && p.dr && !p.drink && s.t % 20 === 0 && (!foe || Math.hypot(foe.x - p.x, foe.y - p.y) > 70)) inp.b |= BTN.DRINK;
+
+  // --- where to go
+  if (!s.goal || s.t % 30 === 0) s.goal = pickGoal(w, p, low);
+  let gx = 0, gy = 0;
+  if (s.goal) {
+    const d = Math.hypot(s.goal.x - p.x, s.goal.y - p.y);
+    if (d < 12 && s.goal.wait) { /* hold still on chest or flue */ }
+    else if (d < 26 && los(w.map, p.x, p.y, s.goal.x, s.goal.y)) { gx = (s.goal.x - p.x) / d; gy = (s.goal.y - p.y) / d; if (d < 10) s.goal = null; }
+    else {
+      const f = w.field(s.goal.x, s.goal.y), i = Math.floor(p.x / TILE), j = Math.floor(p.y / TILE); let b = f[j * MAP + i], bx = i, by = j; if (b < 0) b = 1e9;
+      for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const q = f[(j + v) * MAP + i + u]; if (q >= 0 && q < b) { b = q; bx = i + u; by = j + v; } }
+      const tx = (bx + .5) * TILE - p.x, ty = (by + .5) * TILE - p.y, l = Math.hypot(tx, ty) || 1; gx = tx / l; gy = ty / l;
+      if (s.px !== undefined && s.t % 15 === 0) { if (Math.hypot(p.x - s.px, p.y - s.py) < 3) s.jig = 10; }
+    }
+  }
+  if (s.t % 15 === 0) { s.px = p.x; s.py = p.y; }
+  const urgent = s.goal?.urgent;
+
+  // --- fight
+  if (foe) {
+    const d = Math.hypot(foe.x - p.x, foe.y - p.y), a = Math.atan2(foe.y - p.y, foe.x - p.x), want = WANT;
+    const lead = d / SHOTP * s.skill, vx = (foe.x - (s.lx ?? foe.x)) * TICK, vy = (foe.y - (s.ly ?? foe.y)) * TICK;
+    s.vx = (s.vx || 0) * .8 + (s.lf === foe.id ? vx : 0) * .2; s.vy = (s.vy || 0) * .8 + (s.lf === foe.id ? vy : 0) * .2; s.lx = foe.x; s.ly = foe.y; s.lf = foe.id;
+    inp.a = Math.atan2(foe.y + s.vy * lead - p.y, foe.x + s.vx * lead - p.x) + s.err;
+    if (!urgent) { const out = low ? 1.5 : 1, rr = d < want * out ? -1 : d > want * out * 1.25 ? 1 : 0; gx = Math.cos(a) * rr + Math.cos(a + 1.57) * s.side * .8; gy = Math.sin(a) * rr + Math.sin(a + 1.57) * s.side * .8; }
+    if (!s.react && d < REACHP) {
+      if (p.fire.charge) { if (p.ch < w.drawTime(p) * (.55 + .4 * s.skill)) inp.b |= BTN.FIRE; } else inp.b |= BTN.FIRE;
+      const big = !foe.k || MOBS[foe.k]?.boss;
+      if (big && !p.cQ && s.t % 8 === 0) {
+        if (p.sk[0] === 'x') { if (d < 115) inp.b |= BTN.Q; }
+        else if (p.cls === 'warden') { if (near(w, p, 70) > 1) inp.b |= BTN.Q; }
+        else if (p.cls === 'snuffer' || p.cls === 'lampwright') { if (p.hp < p.max * .7) inp.b |= BTN.Q; }
+        else if (d < 130) inp.b |= BTN.Q;
+      }
+      if (big && !p.cE && s.t % 8 === 4) {
+        if (p.cls === 'warden') { if (d > 34 && d < 90) inp.b |= BTN.E; }
+        else if (p.cls === 'cinder') { if (d < 60) { inp.a = a + Math.PI; inp.b |= BTN.E; } }
+        else if (p.cls === 'fletcher') { if (d < 70) inp.b |= BTN.E; }
+        else if (p.cls === 'lampwright') { if (d < 60 || near(w, p, 60) > 4) inp.b |= BTN.E; }
+        else if (p.cls === 'piper') { if (p.hp < p.max * .75) inp.b |= BTN.E; }
+        else inp.b |= BTN.E;
+      }
+    }
+  } else if (gx || gy) inp.a = Math.atan2(gy, gx);
+
+  // --- dodge: sidestep the bullets that would actually connect
+  let ex = 0, ey = 0;
+  for (const b of w.bullets.values()) {
+    if (b.tm === p.team) continue; const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy); if (d > 58) continue;
+    if (!b.s) { if (d < 16) { ex += dx / d; ey += dy / d; } continue; }
+    const c = Math.cos(b.a), q = Math.sin(b.a), along = dx * c + dy * q; if (along < 0) continue;
+    const side = dx * -q + dy * c; if (Math.abs(side) > 12) continue;
+    const g = (1 - d / 58) * (Math.sign(side) || 1); ex += -q * g; ey += c * g;
+  }
+  const dodge = .6 + s.skill * 1.3; gx += ex * dodge; gy += ey * dodge;
+  if (s.jig > 0) { s.jig--; gx = Math.cos(s.t); gy = Math.sin(s.t * 1.7); }
+  const l = Math.hypot(gx, gy); if (l > .15) { inp.mx = gx / Math.max(1, l); inp.my = gy / Math.max(1, l); }
+  return inp;
+}
+const near = (w, p, r) => { let n = 0; for (const b of w.bullets.values()) if (b.tm !== p.team && b.s && Math.hypot(b.x - p.x, b.y - p.y) < r) n++; return n; };
+
+function pickGoal(w, p, low) {
+  const z = w.zone, inZone = (o, m = 30) => Math.hypot(o.x - z.x, o.y - z.y) < z.r - m, dist = o => { const f = w.field(o.x, o.y), v = f[Math.floor(p.y / TILE) * MAP + Math.floor(p.x / TILE)]; return v < 0 ? 999 : v; };
+  const close = (list) => { let b = null, bd = 1e9; for (const o of list) { const d = dist(o); if (d < bd) { bd = d; b = o; } } return b && { x: b.x, y: b.y, d: bd }; };
+  const worth = p.gold + p.st.tiers * 25, time = w.k / TICK, left = w.rules.length - time;
+  const fl = close(w.flues.filter(f => !f.gone && (!f.by || f.by === p.team)));
+  const down = close(w.wells.filter(o => !o.gone)), gone = down && w.deep && [...w.deep.players.values()].some(o => o.alive && !o.bot && o.team === p.team);
+  if (gone) return { ...down, well: true, wait: true, urgent: true }; // their person went down, so they follow
+  const led = fl && w.flues.some(f => !f.gone && f.by === p.team), tied = [...w.players.values()].some(o => o.alive && !o.bot && o.team === p.team);
+  if (led) { const f = w.flues.find(f => !f.gone && f.by === p.team); return { x: f.x, y: f.y, wait: true, urgent: true }; }
+  if (down && !tied && p.id % 3 === 0 && worth > 170 && p.hp > p.max * .6 && left > 45) return { ...down, well: true, wait: true, urgent: down.d < 4 };
+  if (fl && (!tied || left < 25) && (worth > 260 || low || left < 100 - (p.id % 5) * 12)) return { ...fl, wait: true, urgent: fl.d < 4 || left < 35 };
+  if (!inZone(p, 20)) { const c = close(w.map.rooms.map(r => ({ x: (r.cx + .5) * TILE, y: (r.cy + .5) * TILE })).filter(o => inZone(o, 50))); return { ...(c || { x: z.x, y: z.y }), urgent: true }; }
+  // squadmates of a person stay with that person
+  const boss = [...w.players.values()].find(o => o.alive && !o.bot && o.team === p.team);
+  if (boss && Math.hypot(boss.x - p.x, boss.y - p.y) > 90) return { x: boss.x, y: boss.y };
+  const it = close([...w.items.values()].filter(i => inZone(i) && Math.hypot(i.x - p.x, i.y - p.y) < 160 && !(i.k === 'draught' && p.dr >= 4))); if (it && it.d < 14) return it;
+  const strong = p.st.tiers >= 7;
+  const ch = close(w.chests.filter(c => !c.open && inZone(c) && (c.depth < 3 || c.depth === 4 || strong))); if (ch) return { ...ch, wait: true };
+  const r = w.map.rooms.filter(r => inZone({ x: r.cx * TILE, y: r.cy * TILE }, 20)); if (!r.length) return { x: z.x, y: z.y }; const q = r[Math.floor(w.R() * r.length)]; return { x: (q.cx + .5) * TILE, y: (q.cy + .5) * TILE };
+}

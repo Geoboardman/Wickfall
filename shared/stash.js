@@ -1,0 +1,44 @@
+// What you own between raids. Plain data in, plain data out, so a server can run the same rules later.
+import { CLASS_IDS, MODS, PERKS, WEAPONS, weaponsFor, fits, worth } from './config.js';
+export const STASH = { base: 12, step: 6, costs: [80, 180, 350, 600] };   // each upgrade adds a row of 6
+export const SCRAP = [0, 1, 3, 8];                                        // from melting, by tier
+export const IMPROVE = [0, 5, 14, 0];                                     // scrap to raise a piece one tier. The rolls keep their quality, so a great Tempered becomes a great Fine
+const EMPTY = () => [null, null, null, null];
+const newChar = id => ({ worn: EMPTY(), stash: [{ slot: 0, tier: 1, mod: '', w: weaponsFor(id)[0] }, { slot: 1, tier: 1, mod: '' }], haul: [], ups: 0, perks: Object.keys(PERKS[id]).slice(0, 2) });
+export const cap = c => STASH.base + c.ups * STASH.step;
+export const nextCost = c => STASH.costs[c.ups] ?? null;
+
+// Gold and scrap are shared. Worn gear, stash, stash size and perks belong to one class.
+export function loadProfile(old, pick) {
+  const P = { gold: 40, scrap: 0, best: 0, raids: 0, out: 0, shop: [], load: {}, ...old, chars: { ...(old?.chars || {}) } };
+  for (const id of CLASS_IDS) P.chars[id] = { ...newChar(id), ...P.chars[id] };
+  if (old && !old.chars) { // first version had one stash for everyone: it goes to the class last played
+    const c = P.chars[pick]; if (old.worn) c.worn = old.worn; if (old.stash) c.stash = old.stash; if (Array.isArray(old.away)) c.worn = old.away; P.away = null;
+    while (c.stash.length > cap(c) && nextCost(c) !== null) c.ups++;
+  }
+  for (const id of CLASS_IDS) if (P.chars[id].perks.some(k => !Object.hasOwn(PERKS[id], k))) P.chars[id].perks = Object.keys(PERKS[id]).slice(0, 2);
+  // weapons from before weapons had names: hand out the class's three in turn
+  for (const id of CLASS_IDS) { const c = P.chars[id]; let n = 0; for (const it of [...(P.away?.cls === id ? P.away.gear : []), ...c.worn, ...c.stash, ...c.haul]) if (it?.slot === 0 && !WEAPONS[it.w]) it.w = weaponsFor(id)[n++ % 3]; }
+  P.shop = P.shop.filter(it => it.slot || WEAPONS[it.w]);
+  delete P.worn; delete P.stash; delete P.perks;
+  if (P.away?.cls && P.chars[P.away.cls]) { P.chars[P.away.cls].worn = P.away.gear; P.away = null; } // page closed mid-raid: hand the gear back
+  return P;
+}
+export function act(P, id, from, i, what) {
+  const c = P.chars[id], list = c[from], it = list?.[i]; if (!it) return false;
+  const take = () => { if (from === 'worn') list[i] = null; else list.splice(i, 1); };
+  if (what === 'sell') { take(); P.gold += worth(it); return true; }
+  if (what === 'open') { if (!it.sealed) return false; list[i] = { ...it }; delete list[i].sealed; return true; }
+  if (it.sealed && what !== 'keep') return false; // a sealed piece can only be opened, sold or stored
+  if (what === 'melt') { take(); P.scrap += SCRAP[it.tier]; return true; }
+  if (what === 'keep') { if (from === 'stash' || c.stash.length >= cap(c)) return false; take(); c.stash.push(it); return true; }
+  if (what === 'wear') { if (from === 'worn' || !fits(it, id)) return false; const was = c.worn[it.slot]; c.worn[it.slot] = it; if (was) list[i] = was; else list.splice(i, 1); return true; }
+  if (what === 'send') { const to = it.w && WEAPONS[it.w].cls, d = P.chars[to]; if (!d || to === id || d.stash.length >= cap(d)) return false; take(); d.stash.push(it); return true; }
+  if (what === 'improve') { const n = IMPROVE[it.tier]; if (!n || P.scrap < n) return false; P.scrap -= n; const m = Object.keys(MODS); list[i] = { ...it, tier: it.tier + 1, mod: it.mod || m[Math.random() * m.length | 0], mq: it.mq ?? (it.mod ? .5 : Math.round(Math.random() * 100) / 100) }; return true; }
+  return false;
+}
+export function buySpace(P, id) { const c = P.chars[id], n = nextCost(c); if (n === null || P.gold < n) return false; P.gold -= n; c.ups++; return true; }
+// Clears the haul, best pieces first. Other classes' weapons go to their own stash. What does not fit is sold
+export function clearHaul(P, id) { const c = P.chars[id]; let sold = 0; for (const it of c.haul.sort((a, b) => b.tier - a.tier)) { const d = it.sealed || fits(it, id) ? c : P.chars[WEAPONS[it.w].cls], to = d.stash.length < cap(d) ? d : c; if (to.stash.length < cap(to)) { to.stash.push(it); continue; } P.gold += worth(it); sold++; } c.haul = []; return sold; }
+export function enter(P, id) { clearHaul(P, id); const c = P.chars[id], gear = c.worn; P.raids++; P.away = { cls: id, gear }; c.worn = EMPTY(); return gear; }
+export function settle(P, id, r) { P.away = null; P.gold += r.gold; if (!r.out) return; const c = P.chars[id]; P.out++; if (r.floor === 2) P.deep = (P.deep || 0) + 1; P.best = Math.max(P.best, r.value); c.worn = r.worn; c.haul.push(...r.bagged); }

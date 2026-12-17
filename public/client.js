@@ -1,0 +1,344 @@
+import { TICK, DT, TILE, MAP, RAID, MOBS, FLOORS, rulesFor, BTN, CLASSES, CLASS_IDS, SLOTS, TIERS, TIER_GOLD, PERKS, MODS, BAG, itemName, itemText, worth, WEAPONS, fits, fireOf, makeGear, lines, compare, totals, starred, STAR, SEAL } from '/shared/config.js';
+import { loadProfile, act, buySpace, clearHaul, enter, settle, cap, nextCost, SCRAP, IMPROVE, STASH } from '/shared/stash.js';
+import { makeMap, movePlayer, stepBullet, solid, los } from '/shared/map.js';
+import { Room } from '/shared/sim.js';
+import { sprite, footColor, orb, BULLET, digits, bakeMap, cv, icon } from './art.js';
+import { pad, PAD, poll, navigate, leavePanel, rumble } from './pad.js';
+import { play, setMute, muted, wake } from './sound.js';
+
+const $ = id => document.getElementById(id), TAU = Math.PI * 2;
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('wickfall.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('wickfall.' + k, JSON.stringify(v)); } catch { } } };
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+// ---------------------------------------------------------------- transports
+// Both give the Game the same messages, so solo and online run identical client code.
+class LocalLink {
+  constructor(seats, watch) {
+    this.room = new Room({ seed: (Math.random() * 1e9) | 0, seats }); this.local = true;
+    const ps = [...this.room.players.values()]; this.id = (ps.find(p => !p.bot) || ps[0]).id; if (watch) this.room.watch(this.id);
+  }
+  start(g) { g.receive(this.room.hello(this.id)); }
+  send(inp) { if (inp) this.room.input(this.id, inp); }
+  after(g) { this.room.tick(); g.receive(this.room.snapshot(this.id)); }
+  cmd(m) { this.room.command(this.id, m); }
+  close() { }
+}
+class NetLink {
+  constructor(ws) { this.ws = ws; this.local = false; }
+  start(g) { this.ws.onmessage = e => g.receive(JSON.parse(e.data)); this.ws.onclose = () => g.lost?.(); }
+  send(inp) { if (inp && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'i', ...inp })); }
+  after() { }
+  cmd(m) { this.ws.send(JSON.stringify({ t: 'c', ...m })); }
+  close() { this.ws.onclose = null; this.ws.close(); }
+}
+
+// ---------------------------------------------------------------- game
+const view = $('view'), vg = view.getContext('2d'); let W = 480, H = 270, SC = 2, shade = cv(8, 8), sg = shade.getContext('2d');
+function resize() {
+  const w = innerWidth, h = innerHeight; let s = Math.max(w / 540, h / 310); if (w / s < 230) s = w / 230; SC = devicePixelRatio > 1.4 ? Math.ceil(s * 2) / 2 : Math.ceil(s); SC = Math.max(1, SC);
+  W = view.width = Math.ceil(w / SC); H = view.height = Math.ceil(h / SC); view.style.width = W * SC + 'px'; view.style.height = H * SC + 'px'; shade = cv(W, H); sg = shade.getContext('2d'); vg.imageSmoothingEnabled = false;
+}
+addEventListener('resize', resize); resize();
+
+const keys = new Set(), mouse = { x: W / 2, y: H / 2, b: 0 };
+let game = null;
+
+class Game {
+  constructor(link, demo) { this.link = link; this.demo = demo; this.seq = 0; this.pend = []; this.snaps = []; this.bul = new Map(); this.fx = []; this.nums = []; this.err = { x: 0, y: 0 }; this.ct = 0; this.acc = 0; this.rk = 0; this.shake = 0; this.seen = new Set(); this.beams = new Set(); this.feed = []; this.gets = []; this.say = ''; this.sayT = 0; this.flash = new Map(); link.start(this); }
+  receive(m) {
+    if (m.t === 'go') {
+      if (this.map) { this.bul.clear(); this.snaps = []; this.pred = this.prev = null; this.err = { x: 0, y: 0 }; this.ct = this.rk = 0; this.seen.clear(); this.beams.clear(); this.fx = []; this.nums = []; this.flash.clear(); this.lx = this.ly = 0; this.fade = 1; this.say = `${FLOORS[m.floor].name}. Harder, richer, and only a flue leads out`; this.sayT = 6; if (!this.demo) play('descend', .8); }
+      this.floor = m.floor || 1; this.rules = rulesFor(this.floor); this.id = m.id; this.map = makeMap(m.seed, this.floor); Object.assign(this, bakeMap(this.map, MAP, TILE)); this.roster = new Map(m.roster.map(r => [r[0], { name: r[1], cls: r[2], team: r[3] }])); this.self = this.roster.get(m.id); this.chests = m.chests; this.bakeMini(); return; }
+    if (m.go) this.receive(m.go); if (m.t !== 's' || !this.map) return;
+    for (const w of m.b || []) { const b = { id: w[0], x: w[1], y: w[2], a: w[3], s: w[4], l: w[5], c: w[6], w: w[7], f: w[8], n: w[9], r: w[10], tm: w[11], k: w[12], at: w[13], age: 0 }; b.px = b.x; b.py = b.y; this.bul.set(b.id, b); }
+    for (const id of m.d || []) { const b = this.bul.get(id); if (b) { this.puff(b.x, b.y, BULLET[b.k], 4); this.bul.delete(id); } }
+    for (const e of m.e || []) this.event(e);
+    if (m.res) { if (!this.done) { this.done = m.res; this.onEnd?.(m.res); } this.last = { ...this.last, k: m.k, z: m.z, n: m.n }; return; }
+    this.last = m; this.snaps.push(m); if (this.snaps.length > 12) this.snaps.shift();
+    const me = m.me, old = this.pred; this.pend = this.pend.filter(i => i.s > m.ack);
+    const p = { x: me.x, y: me.y, dt: me.dt, dx: me.dx, dy: me.dy, sp: me.sp }; let pv = { x: p.x, y: p.y };
+    for (const i of this.pend) { pv = { x: p.x, y: p.y }; movePlayer(this.map, p, i); }
+    if (old) { const ex = old.x - p.x, ey = old.y - p.y; if (!this.link.local && Math.hypot(ex, ey) < 30) { this.err.x += ex; this.err.y += ey; } else if (this.link.local) { this.prev = Math.hypot(ex, ey) < 30 ? { x: old.x, y: old.y } : { x: p.x, y: p.y }; } else this.prev = { x: p.x, y: p.y }; }
+    this.pred = p; this.prev ||= { x: p.x, y: p.y };
+  }
+  event(e) {
+    const [t, a, b, c, d, f] = e; if (t === 'get' && typeof a === 'object') return this.found(a, c);
+    if (t === 'hit') { this.puff(a, b, '#ffd9c0', 5); const was = this.nums.find(q => q.t < .25 && q.f === f && Math.hypot(q.ox - a, q.oy - b) < 16); if (was && (d === this.id || f === this.id)) { was.v += c; was.t = 0; was.ox = a; was.oy = b; } else if (d === this.id || f === this.id) this.nums.push({ f, ox: a, oy: b,  x: a - 3 + Math.random() * 6, y: b - 12, v: c, t: 0, c: f === this.id ? '#ff6b6b' : '#fff3c9' }); if (f) this.flash.set(f, 4); if (f === this.id) { this.shake = Math.min(6, 2 + c / 5); this.hurtT = 8; rumble(120, Math.min(1, .25 + c / 30)); this.sfx('hurt', a, b); } else if (d === this.id) this.sfx('hit', a, b); }
+    if (t === 'pop') { this.puff(a, b, c === 'bone' || c === 'skull' ? '#e9e2c9' : '#8658a8', 14); this.sfx('pop', a, b); }
+    if (t === 'death') { this.puff(a, b, CLASSES[c].color, 34); this.ring(a, b, 34, CLASSES[c].color); this.sfx('death', a, b); }
+    if (t === 'boom') { this.ring(a, b, 13, '#ff8a3a'); this.sfx('boom', a, b); }
+    if (t === 'blink') { this.puff(a, b, '#8a7f8c', 16); this.puff(c, d, '#ff8a3a', 12); }
+    if (t === 'flash') { this.ring(a, b, c, '#fff3b0'); this.ring(a, b, c * .6, '#ffffff'); }
+    if (t === 'rise') { for (let i = 0; i < 30; i++) this.fx.push({ x: a + Math.random() * 16 - 8, y: b, vx: 0, vy: -50 - Math.random() * 90, l: 1, c: '#ffe9a0' }); this.sfx('rise', a, b); }
+    if (t === 'join') this.roster.set(a, { name: b, cls: c, team: d });
+    if (t === 'sink') this.ring(a, b, 22, '#6fd6c4');
+    if (t === 'sfx') this.sfx(a, b, c);
+    if (t === 'say') { this.say = a; this.sayT = 4; play('bell', .5); }
+    if (t === 'feed') { this.feed.push({ t: 6, s: b ? `${a} snuffed ${b}` : d === 'down' ? `${a} went deeper` : `${a} escaped` }); if (this.feed.length > 5) this.feed.shift(); }
+    if (t === 'get') { this.gets.push({ t: 2.2, s: typeof a === 'object' ? `${itemName(a)}: ${itemText(a)}` : a, c: b }); if (this.gets.length > 4) this.gets.shift(); play(b > 1 ? 'gear' : 'coin', .4); }
+  }
+  found(it, worn) { if (this.demo) return; this.offer = { it, worn, t: it.sealed ? 5 : 7 }; offerUI(this); play(it.sealed || starred(it) ? 'bell' : it.tier > 1 ? 'gear' : 'coin', .5); }
+  // Wear the piece you just picked up without opening the bag
+  quickWear() { const o = this.offer, b = this.last?.me?.bag; if (!o || o.worn || !b) return; const k = JSON.stringify(o.it), i = b.findLastIndex(x => JSON.stringify(x) === k); if (i >= 0 && fits(o.it, this.self.cls)) { this.link.cmd({ c: 'equip', i }); this.offer = null; offerUI(this); play('gear', .5); } }
+  sfx(n, x, y) { if (this.demo || !this.pred) return; const d = Math.hypot(x - this.pred.x, y - this.pred.y); if (d < 320) play(n, Math.max(.05, 1 - d / 320) * .6); }
+  puff(x, y, c, n) { if (calm) n = Math.ceil(n / 3); for (let i = 0; i < n && this.fx.length < 400; i++) { const a = Math.random() * TAU, v = 15 + Math.random() * 60; this.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: .25 + Math.random() * .3, c }); } }
+  ring(x, y, r, c) { this.fx.push({ x, y, r, ring: true, l: .3, L: .3, c, vx: 0, vy: 0 }); }
+  bakeMini() { const c = this.mini = cv(MAP, MAP), g = c.getContext('2d'); for (let i = 0; i < MAP * MAP; i++) { const v = this.map.t[i]; if (v !== 1) { g.fillStyle = v ? (this.floor === 2 ? '#c98a3a' : '#2a1c30') : this.floor === 2 ? '#8a7350' : '#7a6468'; g.fillRect(i % MAP, i / MAP | 0, 1, 1); } } }
+
+  controls() {
+    const on = (...k) => k.some(x => keys.has(x)), bag = !$('bag').hidden; let mx = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'), my = on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp'), a = Math.atan2(mouse.y - this.sy, mouse.x - this.sx), b = 0;
+    if (pad.on) {
+      mx = pad.mx; my = pad.my; a = this.padAim(); const h = i => pad.b[i] > .5; if (pad.b[7] > PAD.fire) b |= BTN.FIRE; if (h(4)) b |= BTN.Q; if (h(5)) b |= BTN.E; if (pad.b[6] > .35) b |= BTN.FOCUS; if (h(2) && !bag) b |= BTN.DRINK;
+    }
+    if (mouse.b & 1) b |= BTN.FIRE; if (mouse.b & 2 || on('KeyQ')) b |= BTN.Q; if (on('KeyE', 'Space')) b |= BTN.E; if (on('ShiftLeft', 'ShiftRight')) b |= BTN.FOCUS; if (on('KeyF', 'Digit1')) b |= BTN.DRINK;
+    this.focus = !!(b & BTN.FOCUS); this.aim = a || 0; return { s: ++this.seq, mx, my, a: +(a || 0).toFixed(3), b };
+  }
+  // Right stick aims. Let go and you face where you walk. A near miss is pulled onto the closest visible enemy.
+  padAim() {
+    if (pad.aiming) this.pa = Math.atan2(pad.ay, pad.ax); else if (pad.b[7] <= PAD.fire && (pad.mx || pad.my)) this.pa = Math.atan2(pad.my, pad.mx);
+    let a = this.pa || 0, best = PAD.assist; const L = this.last, me = this.pred; if (!L?.p || !me) return a; const from = a;
+    const look = (x, y, pri) => { const d = Math.hypot(x - me.x, y - me.y); if (d > PAD.assistRange || d < 6) return; const t = Math.atan2(y - me.y, x - me.x), o = Math.abs(Math.atan2(Math.sin(t - from), Math.cos(t - from))) * pri; if (o < best) { best = o; a = t; } };
+    for (const p of L.p) if (this.roster.get(p[0]).team !== this.self.team) look(p[1], p[2], .8); for (const m of L.m) if (m[6] !== this.self.team && m[1] !== 'bone') look(m[2], m[3], 1); return a;
+  }
+  step() { // one 30 Hz client tick
+    if (!this.map) return;
+    if (!this.demo && !this.done && this.last) { const i = this.controls(); this.link.send(i); this.pend.push(i); if (this.pend.length > 60) this.pend.shift(); if (!this.link.local && this.pred) { this.prev = { x: this.pred.x, y: this.pred.y }; movePlayer(this.map, this.pred, i); } }
+    this.link.after(this);
+    // Bullets are shown at the tick your inputs will be judged on, so what you dodge on screen you dodge on the server.
+    if (!this.last) return; const want = this.last.k + (this.done ? 0 : this.pend.length); this.ct++; if (want - this.ct > 2 || this.link.local) this.ct = want; else if (this.ct - want > 2) this.ct--;
+    for (const b of this.bul.values()) { let n = 0; while (b.at < this.ct && n++ < 40) { b.px = b.x; b.py = b.y; b.at++; const r = stepBullet(this.map, b); if (r !== true) { if (r === 2) this.puff(b.x, b.y, BULLET[b.k], 3); this.bul.delete(b.id); break; } } if (!n) { b.px = b.x; b.py = b.y; } }
+    for (const [k, v] of this.flash) v > 1 ? this.flash.set(k, v - 1) : this.flash.delete(k); if (this.hurtT) this.hurtT--;
+  }
+  lerpEnts(key, rk) { // everyone else is drawn slightly in the past, between two real snapshots
+    const S = this.snaps; let i = S.length - 1; while (i > 0 && S[i - 1].k >= rk) i--; const B = S[i], A = S[i - 1] || B; if (!B) return [];
+    const t = B.k === A.k ? 1 : Math.max(0, Math.min(1, (rk - A.k) / (B.k - A.k))), old = new Map(A[key].map(e => [e[0], e])), o = key === 'm' ? 2 : 1;
+    return B[key].map(e => { const q = old.get(e[0]); if (!q || Math.hypot(q[o] - e[o], q[o + 1] - e[o + 1]) > 40) return e; const r = [...e]; r[o] = q[o] + (e[o] - q[o]) * t; r[o + 1] = q[o + 1] + (e[o + 1] - q[o + 1]) * t; return r; });
+  }
+  frame(dt) {
+    if (this.paused) return; this.acc += Math.min(dt, .25); let n = 0; while (this.acc >= DT && n++ < 8) { this.acc -= DT; this.step(); } if (n >= 8) this.acc = 0;
+    if (!this.last?.me || !this.pred) return; this.draw(dt, this.acc / DT);
+  }
+  draw(dt, al) {
+    const g = vg, L = this.last, me = L.me, now = performance.now() / 1000;
+    const lk = this.snaps[this.snaps.length - 1].k; if (this.link.local) this.rk = lk - 1 + al; else { this.rk += dt * TICK; const want = lk - 3; if (Math.abs(want - this.rk) > 8) this.rk = want; this.rk += (want - this.rk) * Math.min(1, dt * 4); }
+    const f = Math.exp(-dt * 12); this.err.x *= f; this.err.y *= f;
+    const x = this.prev.x + (this.pred.x - this.prev.x) * al + this.err.x, y = this.prev.y + (this.pred.y - this.prev.y) * al + this.err.y;
+    let lx = 0, ly = 0; if (!this.demo) { const k = Math.min(1, dt * 7), on = pad.on, tx = on ? (pad.aiming ? Math.cos(this.aim) * 46 * Math.hypot(pad.ax, pad.ay) : 0) : (mouse.x - W / 2) * .2, ty = on ? (pad.aiming ? Math.sin(this.aim) * 34 * Math.hypot(pad.ax, pad.ay) : 0) : (mouse.y - H / 2) * .2; if (on || this.wasPad) { lx = (this.lx || 0) + (tx - (this.lx || 0)) * k; ly = (this.ly || 0) + (ty - (this.ly || 0)) * k; this.wasPad = on || Math.hypot(tx - lx, ty - ly) > 1; } else { lx = tx; ly = ty; } this.lx = lx; this.ly = ly; } if (this.demo && innerWidth > 760) lx = -Math.min(600, innerWidth * .5) / SC / 2; if (this.demo && innerWidth <= 760) ly = H * .36;
+    this.shake *= Math.exp(-dt * 9); const sh = calm ? 0 : this.shake, cx = Math.round(x + lx - W / 2 + (Math.random() - .5) * sh), cy = Math.round(y + ly - H / 2 + (Math.random() - .5) * sh); this.sx = x - cx; this.sy = y - cy;
+    g.fillStyle = '#120c14'; g.fillRect(0, 0, W, H); g.drawImage(this.img, -cx, -cy);
+    const vis = (a, b) => a > cx - 30 && b > cy - 30 && a < cx + W + 30 && b < cy + H + 30;
+    const lit = []; // extra lights
+    for (const t of this.torches) if (vis(t.x, t.y)) { const k = Math.sin(now * 9 + t.x) > 0 ? 1 : 0; g.fillStyle = '#ff8a3a'; g.fillRect(t.x - cx - 2, t.y - cy - 3, 4, 4); g.fillStyle = '#ffe59a'; g.fillRect(t.x - cx - 1, t.y - cy - 3 - k, 2, 4); lit.push([t.x, t.y + 10, 46 + k * 2, '#ff8a3a']); }
+    // flues
+    for (const [, fx, fy, st] of L.f) { if (!vis(fx, fy)) continue; const X = fx - cx | 0, Y = fy - cy | 0, c = st === 2 ? '#6b5560' : '#ffe9a0'; g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); g.ellipse(X, Y, 15, 10, 0, 0, TAU); g.stroke(); if (st < 2) { for (let i = 0; i < 9; i++) { const h = (now * 40 + i * 17) % 60; g.fillStyle = i % 2 ? '#fff6cf' : '#ffcf6a'; g.globalAlpha = 1 - h / 60; g.fillRect(X - 10 + (i * 7) % 21, Y - h, 2, 4); } g.globalAlpha = .16; g.fillStyle = '#ffe9a0'; g.fillRect(X - 12, Y - 70, 24, 72); g.globalAlpha = 1; lit.push([fx, fy, 70, '#ffe9a0']); } }
+    // wells: a dark mouth with cold light drifting down into it
+    for (const [, wx, wy] of L.w || []) { if (!vis(wx, wy)) continue; const X = wx - cx | 0, Y = wy - cy | 0, e = (rx, ry, c) => { g.fillStyle = c; g.beginPath(); g.ellipse(X, Y, rx, ry, 0, 0, TAU); g.fill(); }; e(17, 12, '#2a3133'); e(16, 11, '#7c8a88'); e(13, 8.5, '#1d3a3c'); e(11, 7, '#06090c'); for (let i = 0; i < 9; i++) { const h = (now * 26 + i * 13) % 40, q = 1 - h / 40; g.globalAlpha = q < .15 ? q * 5 : .9; g.fillStyle = i % 2 ? '#bff5ea' : '#6fd6c4'; g.fillRect(X + Math.sin(i * 2.4 + now) * 14 * q | 0, Y - 34 * q | 0, 2, 2); } g.globalAlpha = 1; lit.push([wx, wy, 60, '#6fd6c4']); }
+    for (const [, hx, hy, tm] of L.h) { const r = CLASSES.lampwright.q.radius; g.fillStyle = tm === this.self.team ? '#ffe88a2a' : '#ff6a6a22'; g.beginPath(); g.arc(hx - cx, hy - cy, r, 0, TAU); g.fill(); g.strokeStyle = tm === this.self.team ? '#ffe88a' : '#ff8a7a'; g.lineWidth = 1; g.stroke(); g.fillStyle = '#6b5b3c'; g.fillRect(hx - cx - 3 | 0, hy - cy - 8 | 0, 6, 9); g.fillStyle = '#fffbe0'; g.fillRect(hx - cx - 2 | 0, hy - cy - 6 | 0, 4, 5); lit.push([hx, hy, 60, '#ffe88a']); }
+    for (const c of this.chests) { if (!vis(c[1], c[2])) continue; const open = L.c.includes(c[0]); if (!open && los(this.map, x, y, c[1], c[2])) this.seen.add(c[0]); const s = sprite(open ? 'chestOpen' : 'chest'); g.fillStyle = '#00000055'; g.fillRect(c[1] - cx - 7 | 0, c[2] - cy + 3 | 0, 14, 3); g.drawImage(s, c[1] - cx - 7 | 0, c[2] - cy - 6 | 0); if (c[3] && !open) { g.fillStyle = '#ffcf4a'; g.fillRect(c[1] - cx - 1 | 0, c[2] - cy - 11 + Math.sin(now * 4) * 1.5 | 0, 2, 2); } }
+    const TC = ['#fff', '#d8dedb', '#7fd0ff', '#ffcf4a'];
+    for (const [id, k, ix, iy, sl, ti, wp, vd, star] of L.i) { const X = ix - cx | 0, Y = iy - cy + Math.sin(now * 4 + id) * 1.4 | 0; g.fillStyle = '#00000066'; g.fillRect(X - 3, iy - cy + 4 | 0, 7, 2); if (k === 'gold') { g.fillStyle = '#7a4a10'; g.fillRect(X - 3, Y - 2, 7, 5); g.fillStyle = '#ffcf4a'; g.fillRect(X - 2, Y - 2, 5, 4); g.fillStyle = '#fff3b0'; g.fillRect(X - 1, Y - 1, 1, 2); } else if (k === 'draught') { g.fillStyle = '#1a0a10'; g.fillRect(X - 3, Y - 5, 7, 10); g.fillStyle = '#e0435a'; g.fillRect(X - 2, Y - 1, 5, 5); g.fillStyle = '#e9e2c9'; g.fillRect(X - 1, Y - 4, 3, 3); } else { if (ti > 1) lit.push([ix, iy, 18, TC[ti]]); const seal = vd === 'sealed'; if (seal || star || ti > 2) { // beam for anything worth crossing a room for
+      const c = seal ? '#ff5a3a' : star ? '#fff3b0' : '#ffcf4a'; g.fillStyle = c; for (const [w, al] of [[9, .12], [5, .2], [1, .6]]) { g.globalAlpha = al * (calm ? 1 : .8 + Math.sin(now * 5 + id) * .2); g.fillRect(X - (w >> 1), Y - 46, w, 46); } g.globalAlpha = 1; lit.push([ix, iy, 34, c]); if (!this.beams.has(id)) { this.beams.add(id); this.sfx('bell', ix, iy); } }
+    g.drawImage(icon(sl, ti, wp, seal), X - 5, Y - 6);
+    const ax = X + 8, ay = Y - 8, px = (c, q) => { g.fillStyle = '#14060e'; for (const [u, v, w, h] of q) g.fillRect(ax + u - 1, ay + v - 1, w + 2, h + 2); g.fillStyle = c; for (const [u, v, w, h] of q) g.fillRect(ax + u, ay + v, w, h); };
+    if (vd === 'up') px('#7fe08a', [[2, 0, 1, 1], [1, 1, 3, 1], [0, 2, 5, 1], [2, 3, 1, 3]]); if (vd === 'down') px('#e0606a', [[2, 5, 1, 1], [1, 4, 3, 1], [0, 3, 5, 1], [2, 0, 1, 3]]); if (vd === 'mix') px('#ffd95a', [[2, 1, 1, 1], [1, 2, 3, 1], [0, 3, 5, 1], [1, 4, 3, 1], [2, 5, 1, 1]]);
+     if (wp && WEAPONS[wp].cls !== this.self.cls) { g.fillStyle = '#14060e'; g.fillRect(X + 2, Y + 2, 5, 5); g.fillStyle = CLASSES[WEAPONS[wp].cls].color; g.fillRect(X + 3, Y + 3, 3, 3); }; } }
+    // bodies, sorted by depth
+    const bodies = []; if (!this.done) bodies.push({ y, d: () => this.hero(g, this.self, x - cx, y - cy, this.demo ? me.a || this.demoAim() : this.aim, me.fl, Math.hypot(this.pred.x - this.prev.x, this.pred.y - this.prev.y) > .4, this.flash.has(this.id), me.ch * 24 / me.chm, true, null, me.gear[0]?.w, me.gear[0]?.tier) });
+    for (const e of this.lerpEnts('p', this.rk)) { const r = this.roster.get(e[0]); bodies.push({ y: e[2], d: () => this.hero(g, r, e[1] - cx, e[2] - cy, e[3], e[5], e[6], this.flash.has(e[0]), 0, r.team === this.self.team, e[4], e[7], e[8]) }); if (!(e[5] & 2)) lit.push([e[1], e[2], 34, CLASSES[r.cls].color]); }
+    for (const m of this.lerpEnts('m', this.rk)) { bodies.push({ y: m[3], d: () => { const s = sprite(m[1]), X = m[2] - cx | 0, Y = m[3] - cy | 0, hov = m[1] === 'bone' ? 0 : Math.sin(now * 5 + m[0]) * 2; g.fillStyle = '#00000066'; g.fillRect(X - (s.width >> 2), Y + (s.height >> 1) - 1, s.width >> 1, 2); g.drawImage(s, X - (s.width >> 1), Y - (s.height >> 1) + hov | 0); if (m[5] < 100 && m[1] !== 'bone') this.bar(g, X, Y - (s.height >> 1) - 6, m[5], MOBS[m[1]].boss ? 30 : 12, '#ff5d7c'); } }); if (m[1] !== 'bone') lit.push([m[2], m[3], 26, '#ff5d7c']); }
+    bodies.sort((a, b) => a.y - b.y).forEach(b => b.d());
+    for (const p of this.fx) { if (p.ring) { const t = 1 - p.l / p.L; g.globalAlpha = 1 - t; g.strokeStyle = p.c; g.lineWidth = 2; g.beginPath(); g.arc(p.x - cx, p.y - cy, p.r * (.3 + t * .7), 0, TAU); g.stroke(); g.globalAlpha = 1; } else { g.fillStyle = p.c; g.fillRect(p.x - cx | 0, p.y - cy | 0, p.l > .25 ? 2 : 1, p.l > .25 ? 2 : 1); } p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .94; p.vy *= .94; p.l -= dt; } this.fx = this.fx.filter(p => p.l > 0);
+
+    // the Gutter
+    const z = L.z; g.fillStyle = '#2d0d3f99'; g.beginPath(); g.rect(0, 0, W, H); g.arc(z[0] - cx, z[1] - cy, z[2], 0, TAU, true); g.fill('evenodd'); g.fillStyle = '#c06bff'; const n = Math.min(720, z[2] * 1.4 | 0); for (let i = 0; i < n; i++) { const a = i / n * TAU, r = z[2] + Math.sin(i * 7.3 + now * 6) * 3, X = z[0] + Math.cos(a) * r - cx, Y = z[1] + Math.sin(a) * r - cy; if (X > -2 && Y > -2 && X < W && Y < H) g.fillRect(X | 0, Y | 0, 2, 2); }
+
+    // sight and light
+    const poly = new Path2D(), R = 252; for (let i = 0; i <= 420; i++) { const a = i / 420 * TAU, c = Math.cos(a), s = Math.sin(a); let d = 6; while (d < R && !solid(this.map, x + c * d, y + s * d)) d += 2; d = Math.min(R, d + 11); i ? poly.lineTo(x + c * d - cx, y + s * d - cy) : poly.moveTo(x + c * d - cx, y + s * d - cy); } poly.closePath();
+    const out = Math.hypot(x - z[0], y - z[1]) > z[2], reach = (me.fl & 2 ? .7 : 1) * (out ? .6 : 1) * 245, fl = 1 + (calm ? 0 : Math.sin(now * 8) * .008);
+    sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, W, H); sg.fillStyle = '#0d0710e0'; sg.fillRect(0, 0, W, H); sg.globalCompositeOperation = 'destination-out'; sg.save(); sg.clip(poly); sg.fillStyle = '#0000003c';
+    for (const k of [1, .84, .69, .55, .42, .31]) { sg.beginPath(); sg.arc(x - cx, y - cy, reach * k * fl, 0, TAU); sg.fill(); } for (const q of lit) for (const k of [1, .7, .4]) { sg.beginPath(); sg.arc(q[0] - cx, q[1] - cy, q[2] * k, 0, TAU); sg.fill(); } sg.restore(); g.drawImage(shade, 0, 0);
+    g.save(); g.clip(poly); g.globalCompositeOperation = 'lighter'; g.globalAlpha = .05; g.fillStyle = '#ffb45a'; for (const k of [.7, .45, .25]) { g.beginPath(); g.arc(x - cx, y - cy, 150 * k * fl, 0, TAU); g.fill(); } for (const q of lit) { g.fillStyle = q[3]; for (const k of [1, .6]) { g.beginPath(); g.arc(q[0] - cx, q[1] - cy, q[2] * k, 0, TAU); g.fill(); } } g.restore();
+
+    // bullets go over the darkness so they are always readable
+    for (const b of this.bul.values()) {
+      const bx = b.px + (b.x - b.px) * al, by = b.py + (b.y - b.py) * al; if (!vis(bx, by) || !los(this.map, x, y, bx, by)) continue; const foe = b.tm !== this.self.team, X = bx - cx, Y = by - cy, col = foe && b.tm ? '#ff4f6a' : BULLET[b.k];
+      if (b.k === 'snare' || b.k === 'mine') { g.fillStyle = foe ? '#ff4f6a' : col; const q = b.k === 'snare' ? 5 : 3; for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) g.fillRect(X + u * q * .6 - 1 | 0, Y + v * q * .6 - 1 | 0, 2, 2); g.fillRect(X - 1 | 0, Y - 1 | 0, 2, 2); continue; }
+      if (b.k === 'thorn' || b.k === 'needle') { const c = Math.cos(b.a), s = Math.sin(b.a), l = b.k === 'thorn' ? 9 : 6; g.lineWidth = foe ? 5 : 2; g.strokeStyle = foe ? '#1a0410' : col + 'aa'; g.beginPath(); g.moveTo(X - c * l, Y - s * l); g.lineTo(X + c * 2, Y + s * 2); g.stroke(); if (foe) { g.lineWidth = 3; g.strokeStyle = col; g.stroke(); } }
+      const o = orb(b.r, col, foe); g.drawImage(o, Math.round(X) - (o.width >> 1), Math.round(Y) - (o.height >> 1));
+    }
+    if (this.focus && !this.done) { g.fillStyle = '#fff'; g.fillRect(x - cx - 2 | 0, y - cy - 2 | 0, 5, 5); g.fillStyle = '#ff2d55'; g.fillRect(x - cx - 1 | 0, y - cy - 1 | 0, 3, 3); }
+    for (const q of this.nums) { q.t += dt; digits(g, q.v, q.x - cx | 0, q.y - cy - q.t * 22 | 0, q.c); } this.nums = this.nums.filter(q => q.t < .7);
+    if (this.hurtT && !this.demo) { g.fillStyle = `rgba(200,30,50,${this.hurtT / 40})`; g.fillRect(0, 0, W, H); }
+    if (this.fade > 0) { g.globalAlpha = Math.min(1, this.fade); g.fillStyle = '#0a0608'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; this.fade -= dt * .9; }
+    if (this.demo) return;
+    // pointers to lit flues
+    for (const [, fx, fy, st, dn] of [...L.f.map(f => [...f, 0]), ...(L.w || []).map(w => [...w, 0, 1])]) { if (st === 2) continue; const X = fx - cx, Y = fy - cy; if (X > 12 && Y > 12 && X < W - 12 && Y < H - 12) continue; const a = Math.atan2(fy - y, fx - x), k = Math.min((W / 2 - 16) / Math.abs(Math.cos(a)), (H / 2 - 16) / Math.abs(Math.sin(a))), px = W / 2 + Math.cos(a) * k, py = H / 2 + Math.sin(a) * k; g.save(); g.translate(px | 0, py | 0); g.rotate(a); g.fillStyle = '#1a0a08'; g.beginPath(); g.moveTo(9, 0); g.lineTo(-6, -7); g.lineTo(-6, 7); g.fill(); g.fillStyle = dn ? '#6fd6c4' : '#ffe07a'; g.beginPath(); g.moveTo(6, 0); g.lineTo(-4, -4); g.lineTo(-4, 4); g.fill(); g.restore(); }
+    if (me.hold && !this.done) { const t = me.hold / (TICK * (me.hf ? this.rules.flueHold : this.rules.chestHold)); this.bar(g, x - cx | 0, y - cy - 20 | 0, t * 100, 24, me.hf === 2 ? '#6fd6c4' : '#ffe07a'); }
+    if (!this.done && (pad.on || $('bag').hidden)) { const X = (pad.on ? this.sx + Math.cos(this.aim) * 72 : mouse.x) | 0, Y = (pad.on ? this.sy + Math.sin(this.aim) * 72 : mouse.y) | 0, s = 4 + (me.ch ? 4 - me.ch * 4 / me.chm : 0) | 0; g.fillStyle = '#14060e'; g.fillRect(X - s - 4, Y - 1, 5, 3); g.fillRect(X + s, Y - 1, 5, 3); g.fillRect(X - 1, Y - s - 4, 3, 5); g.fillRect(X - 1, Y + s, 3, 5); g.fillStyle = '#fff6d8'; g.fillRect(X - s - 3, Y, 3, 1); g.fillRect(X + s + 1, Y, 3, 1); g.fillRect(X, Y - s - 3, 1, 3); g.fillRect(X, Y + s + 1, 1, 3); g.fillRect(X, Y, 1, 1); }
+    this.hud(dt, x, y);
+  }
+  demoAim() { const q = [...this.bul.values()].filter(b => b.tm === this.self.team).pop(); if (q && Math.hypot(q.x - this.pred.x, q.y - this.pred.y) < 80) this.da = q.a; else if (Math.hypot(this.pred.x - this.prev.x, this.pred.y - this.prev.y) > .5) this.da = Math.atan2(this.pred.y - this.prev.y, this.pred.x - this.prev.x); return this.da || 0; }
+  bar(g, x, y, v, w, c) { g.fillStyle = '#14060e'; g.fillRect(x - w / 2 - 1 | 0, y - 1 | 0, w + 2, 4); g.fillStyle = c; g.fillRect(x - w / 2 | 0, y | 0, Math.round(w * Math.min(1, v / 100)), 2); }
+  hero(g, r, x, y, a, fl, moving, hit, ch, ally, hp, wp, wt) {
+    const now = performance.now() / 1000, X = Math.round(x), Y = Math.round(y), bob = moving ? Math.abs(Math.sin(now * 11)) * 2 | 0 : Math.sin(now * 2.4) > .6 ? 1 : 0, left = Math.cos(a) < 0, s = sprite(r.cls, hit ? '#fff6e8' : ''), up = Math.sin(a) < -.3, st = moving ? Math.sin(now * 11) : 0;
+    g.globalAlpha = fl & 2 ? .35 : fl & 128 && Math.sin(now * 20) > 0 ? .55 : 1; g.fillStyle = '#00000070'; g.fillRect(X - 5, Y + 6, 11, 3); g.fillStyle = footColor[r.cls]; g.fillRect(X - 4, Y + 5 - (st > .3 ? 1 : 0), 3, 3); g.fillRect(X + 1, Y + 5 - (st < -.3 ? 1 : 0), 3, 3);
+    if (!ally) { g.strokeStyle = '#ff4f6a'; g.lineWidth = 1; g.beginPath(); g.ellipse(X + .5, Y + 7.5, 9, 4, 0, 0, TAU); g.stroke(); }
+    if (up) this.weapon(g, r.cls, X, Y, a, ch, wp, wt); g.save(); g.translate(X, Y - 7 - bob); if (left) g.scale(-1, 1); g.drawImage(s, -7, 0); g.restore(); if (!up) this.weapon(g, r.cls, X, Y, a, ch, wp, wt);
+    if (fl & 1) { g.strokeStyle = '#fff3c4'; g.lineWidth = 2; g.beginPath(); g.arc(X, Y, 14, a - 1.25, a + 1.25); g.stroke(); } if (fl & 16) { g.fillStyle = '#8fae4a'; g.fillRect(X - 6, Y + 4, 13, 2); } if (fl & 4) { g.fillStyle = '#e0435a'; g.fillRect(X - 1, Y - 14 - (now * 12 % 5) | 0, 3, 3); }
+    g.globalAlpha = 1; if (hp !== null) this.bar(g, X, Y - 13, hp, 16, ally ? '#7fd08a' : '#ff5d7c');
+  }
+  weapon(g, cls, x, y, a, ch, wp, wt) {
+    if (wp) { // the icon points up and right, so turn it 45 degrees further
+      const s = icon(0, wt || 1, wp), two = wp === 'hooks' || wp === 'crescents'; g.save(); g.translate(Math.round(x + Math.cos(a) * 8), Math.round(y + 1 + Math.sin(a) * 7)); g.rotate(a + Math.PI / 4);
+      if (two) { g.drawImage(s, -8, -8); g.drawImage(s, -2, -2); } else g.drawImage(s, -5, -6); g.restore();
+      if (ch) { g.save(); g.translate(x + Math.cos(a) * 6, y + 1 + Math.sin(a) * 5); g.rotate(a); g.fillStyle = ch >= 24 ? '#fff' : '#b6e36a'; for (const o of wp === 'nock' ? [-3, 0, 3] : [0]) g.fillRect(2 - ch / 24 * 5, o - 1, 9, 1.5); g.restore(); } return;
+    }
+    g.save(); g.translate(x + Math.cos(a) * 6, y + 1 + Math.sin(a) * 5); g.rotate(a); const q = (c, X, Y, w, h) => { g.fillStyle = c; g.fillRect(X, Y, w, h); };
+    if (cls === 'warden') { q('#1a1013', -2, -2, 9, 4); q('#6b4226', -1, -1, 6, 2); q('#1a1013', 5, -5, 6, 10); q('#c9a256', 6, -4, 4, 8); }
+    if (cls === 'cinder') { q('#1a1013', -4, -2, 13, 3); q('#7a4a2c', -3, -1, 10, 1); q('#ff8a3a', 8, -2, 3, 3); q('#fff0b0', 9, -1, 1, 1); }
+    if (cls === 'fletcher') { g.strokeStyle = '#1a1013'; g.lineWidth = 3; g.beginPath(); g.arc(-1, 0, 7, -1.2, 1.2); g.stroke(); g.strokeStyle = '#b98a52'; g.lineWidth = 1.4; g.stroke(); const p = ch / 24 * 5; g.strokeStyle = '#e9e2c9'; g.lineWidth = 1; g.beginPath(); g.moveTo(1.5, -6.5); g.lineTo(1.5 - p, 0); g.lineTo(1.5, 6.5); g.stroke(); if (ch) q(ch >= 24 ? '#fff' : '#b6e36a', 1 - p, -1, 9, 1.5); }
+    if (cls === 'snuffer') for (const s of [-4, 3]) { q('#120f1c', -1, s - 1, 8, 3); q('#dfe3f0', 1, s, 5, 1); }
+    if (cls === 'lampwright') { q('#150c0a', -2, -2, 10, 4); q('#a08a55', -1, -1, 5, 2); q('#ffe98a', 4, -1, 3, 2); }
+    if (cls === 'piper') { q('#0f1a1b', -2, -3, 10, 6); q('#e9e2c9', -1, -2, 8, 2); q('#bdb394', -1, 1, 6, 1); }
+    g.restore();
+  }
+  hud(dt) {
+    const L = this.last, me = L.me, c = CLASSES[this.self.cls], set = (id, s) => { const e = $(id); if (e.textContent !== s) e.textContent = s; };
+    const left = Math.max(0, this.rules.length - L.k / TICK); set('clock', `${left / 60 | 0}:${String(left % 60 | 0).padStart(2, '0')}`); this.sayT -= dt;
+    const z = L.z, out = Math.hypot(me.x - z[0], me.y - z[1]) > z[2], t = L.k / TICK; set('note', out ? 'You are in the dark. Get back inside the circle' : me.hf === 2 && me.hold ? 'Climbing down. Step away to stay' : this.sayT > 0 ? this.say : L.f.some(f => f[3] < 2) ? (L.w?.length ? 'Flue to escape, well to go deeper' : 'Stand in a flue to escape') : t < this.rules.flueFirst ? `First flue in ${Math.ceil(this.rules.flueFirst - t)}s` : `Next flue in ${Math.ceil(this.rules.flueEvery - (t - this.rules.flueFirst) % this.rules.flueEvery)}s`);
+    $('note').style.color = out ? '#ff9cae' : ''; set('left', `${FLOORS[this.floor].name}\n${L.n} alive`); set('hpn', `${Math.ceil(me.hp)} / ${me.max}`); if (me.gold !== this.gold) { const e = $('gold'); e.replaceChildren(coin(0), ` ${me.gold}`); e.setAttribute('aria-label', `${me.gold} gold carried`); if (this.gold !== undefined && !calm) { e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); } this.gold = me.gold; } $('hpf').style.width = me.hp / me.max * 100 + '%';
+    if (!$('bag').hidden) bagUI(me); if (this.offer && (this.offer.t -= dt) <= 0) { this.offer = null; offerUI(this); } const gk = JSON.stringify(me.gear); if (gk !== this.gk) { this.gk = gk; $('gear').replaceChildren(...me.gear.map((it, i) => { const v = it ? it.tier : 0; const s = document.createElement('span'); s.className = 't' + v; s.textContent = `${it?.w ? WEAPONS[it.w].name : SLOTS[i].name} ${'I'.repeat(v) || '·'}`; return s; })); }
+    for (const [id, cd, max, txt] of [['bQ', me.cQ, me.xQ, c[me.sk[0]].name], ['bE', me.cE, me.xE, c[me.sk[1]].name]]) { const e = $(id); e.classList.toggle('ready', !cd); e.children[1].textContent = cd ? (cd / TICK).toFixed(cd < 30 ? 1 : 0) : txt; e.children[2].style.height = cd / max * 100 + '%'; }
+    $('bF').classList.toggle('ready', me.dr > 0); $('bF').children[1].textContent = `Drink ×${me.dr}`;
+    for (const f of this.feed) f.t -= dt; this.feed = this.feed.filter(f => f.t > 0); set('feed', this.feed.map(f => f.s).join('\n')); $('feed').style.whiteSpace = 'pre'; for (const f of this.gets) f.t -= dt; this.gets = this.gets.filter(f => f.t > 0); const gs = this.gets.map(f => f.s).join('|'); if (gs !== this.gs) { this.gs = gs; $('gets').replaceChildren(...this.gets.map(f => { const d = document.createElement('div'); d.className = 't' + f.c; d.textContent = f.s; return d; })); }
+    const m = $('mini').getContext('2d'); m.imageSmoothingEnabled = false; m.clearRect(0, 0, 128, 128); m.drawImage(this.mini, 0, 0, 128, 128); const q = 2 / TILE; m.fillStyle = '#7a2fa866'; m.beginPath(); m.rect(0, 0, 128, 128); m.arc(z[0] * q, z[1] * q, z[2] * q, 0, TAU, true); m.fill('evenodd');
+    const dot = (X, Y, col, s = 4) => { m.fillStyle = '#14060e'; m.fillRect(X * q - s / 2 - 1, Y * q - s / 2 - 1, s + 2, s + 2); m.fillStyle = col; m.fillRect(X * q - s / 2, Y * q - s / 2, s, s); };
+    for (const h of this.chests) if (this.seen.has(h[0]) && !L.c.includes(h[0])) dot(h[1], h[2], '#c98a2e', 2); for (const f of L.f) if (f[3] < 2) dot(f[1], f[2], Math.sin(performance.now() / 150) > 0 ? '#fff6cf' : '#ffcf4a', 5); for (const w of L.w || []) dot(w[1], w[2], '#6fd6c4', 5); for (const p of L.p) dot(p[1], p[2], this.roster.get(p[0]).team === this.self.team ? '#7fd08a' : '#ff4f6a', 3); dot(me.x, me.y, '#fff', 4);
+  }
+}
+
+// ---------------------------------------------------------------- menu
+const BOT_NAMES = ['Osric', 'Maud', 'Tibb', 'Hesper', 'Corvin', 'Wren', 'Aldous', 'Nettle', 'Piers', 'Sable', 'Godwin', 'Ivo'];
+let pick = store.get('cls', 'cinder'), mode = 'solo', tab = 'Skills', sel = null; if (!Object.hasOwn(CLASSES, pick)) pick = 'cinder';
+const P = loadProfile(store.get('profile', null), pick), me = () => P.chars[pick];
+const save = () => store.set('profile', P), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
+const copy = c => { const d = cv(c.width, c.height); d.getContext('2d').drawImage(c, 0, 0); return d; }, loadout = id => P.load[id] || ['q', 'e'];
+function portrait(id) { const c = cv(14, 16), g = c.getContext('2d'); g.drawImage(sprite(id), 0, 0); g.fillStyle = footColor[id]; g.fillRect(3, 13, 3, 3); g.fillRect(8, 13, 3, 3); return c; }
+const ARROW = { up: '▲', down: '▼', mix: '◆', same: '=', other: '', sealed: '' }, VERDICT = { up: 'Better than what you wear', down: 'Worse than what you wear', mix: 'A trade-off', same: 'Same as what you wear', other: '', sealed: '' };
+// The one item card: name, each roll with a bar for how good it is, then what would change if you wore it
+// Everything you fight with. Pass a piece to preview wearing it: changed rows turn green or red
+function sheet(id, cls, gear, it) {
+  const worn = it && gear.some(g => g && JSON.stringify(g) === JSON.stringify(it)), next = it && !worn && fits(it, cls) ? gear.map((g, s) => s === it.slot ? it : g) : null, now = totals(cls, gear), then = next && totals(cls, next);
+  $(id).replaceChildren(el('div', { className: 'shead', textContent: next ? `If you wear ${itemName(it)}` : `${CLASSES[cls].name} stats` }), ...now.map((r, i) => { const n = then?.[i], d = n && n.text !== r.text ? (n.v > r.v ? 'u' : 'd') : ''; return el('div', { className: 'srow ' + d + (r.v || d ? '' : ' nil') }, el('span', { textContent: r.label }), el('b', { textContent: d ? `${r.text} → ${n.text} ${d === 'u' ? '▲' : '▼'}` : r.text }), el('small', { textContent: r.note, className: next ? 'hush' : '' })); }));
+}
+const coin = kind => { const c = cv(9, 9), g = c.getContext('2d'), q = (f, x, y, w, h) => { g.fillStyle = f; g.fillRect(x, y, w, h); }; if (kind) { q('#26151a', 1, 2, 7, 6); q('#8f9c9a', 2, 3, 5, 4); q('#d8dedb', 2, 3, 3, 2); q('#26151a', 4, 1, 4, 3); q('#b4bcc4', 5, 2, 2, 2); } else { q('#26151a', 2, 0, 5, 9); q('#26151a', 0, 2, 9, 5); q('#26151a', 1, 1, 7, 7); q('#ffcf4a', 2, 1, 5, 7); q('#ffcf4a', 1, 2, 7, 5); q('#fff3b0', 3, 2, 1, 5); q('#b87a1c', 5, 3, 1, 3); } c.className = 'coin'; return c; };
+function card(it, gear, cls, worn, brief) {
+  const c = compare(cls, gear, it), same = worn || gear.some(g => g && JSON.stringify(g) === JSON.stringify(it));
+  const out = [el('div', { className: 'cname c' + it.tier, textContent: itemName(it) + (starred(it) ? ' ★' : '') })];
+  if (it.sealed) out.push(el('div', { textContent: `${itemText(it)}. Rolls higher than an open Relic. Sells unopened for ${SEAL.gold} gold.` }));
+  if (it.w && !it.sealed) out.push(el('div', { textContent: `${fits(it, cls) ? '' : CLASSES[WEAPONS[it.w].cls].name + ' only. '}${WEAPONS[it.w].text}.` }));
+  for (const l of lines(it)) { const bar = el('span', { className: 'roll' + (l.q >= STAR ? ' top' : '') }, el('i')); bar.firstChild.style.width = Math.max(4, l.q * 100) + '%'; bar.title = `Roll ${Math.round(l.q * 100)} of 100`; out.push(el('div', { className: 'line' }, el('span', { textContent: l.text }), bar)); }
+  if (same) out.push(el('div', { className: 'vs', textContent: 'You are wearing this.' }));
+  else if (VERDICT[c.verdict]) out.push(el('div', { className: 'vs v-' + c.verdict, textContent: `${ARROW[c.verdict]} ${VERDICT[c.verdict]}` }), ...(brief ? [] : c.rows).map(r => el('div', { className: 'cmp ' + (r.up ? 'u' : 'd') }, el('span', { textContent: r.label }), el('span', { textContent: `${r.from} → ${r.to} ${r.up ? '▲' : '▼'}` }))));
+  return out;
+}
+function offerUI(g) { const o = g.offer, box = $('offer'); box.hidden = !o; if (!o) return; const c = compare(g.self.cls, g.last.me.gear, o.it); box.replaceChildren(...card(o.it, o.worn ? [...g.last.me.gear.slice(0, o.it.slot), null, ...g.last.me.gear.slice(o.it.slot + 1)] : g.last.me.gear, g.self.cls), el('div', { className: 'hint', textContent: o.worn ? 'Now wearing it.' : o.it.sealed ? 'In your bag. Get it out alive.' : c.verdict === 'other' ? 'In your bag, for another class or to sell.' : `In your bag. ${pad.on ? 'D-pad up' : 'R'} to wear it now.` })); }
+function cell(it, label, tip, click, alt) {
+  const b = el('button', { className: 'it r' + (it ? it.tier : 0) + (it && !it.sealed && !fits(it, pick) ? ' off' : '') + (it?.sealed ? ' sealed' : '') + (it && starred(it) ? ' star' : ''), onclick: it ? click : null, oncontextmenu: e => { e.preventDefault(); if (it) alt?.(); } }, it ? copy(icon(it.slot, it.tier, it.w, it.sealed)) : label);
+  b.setAttribute('aria-label', it ? `${itemName(it)}, ${itemText(it)}` : label || 'Empty'); const say = () => { if (!it) return; if (tip === 'none') return sheet('stats', pick, me().worn, it); $(tip).replaceChildren(...card(it, game.last.me.gear, game.self.cls, false, true)); sheet('bstats', game.self.cls, game.last.me.gear, it); }; b.onpointerenter = say; b.onfocus = say; b.onpointerleave = () => tip === 'none' ? restat() : sheet('bstats', game.self.cls, game.last.me.gear); return b;
+}
+const roll = (slot, cls = pick) => makeGear(Math.random, Math.random() < .25 ? 2 : 1, cls, slot), stock = () => { let w; do w = roll(0); while (!fits(w, pick)); return [w, roll(), roll(1 + (Math.random() * 3 | 0))]; }, price = i => Math.round(worth(i) * 1.8);
+if (!P.shop.length) P.shop = stock();
+function menu() {
+  $('cls').replaceChildren(...CLASS_IDS.map(id => { const b = el('button', { onclick: () => { pick = id; sel = null; store.set('cls', id); menu(); } }, portrait(id), el('span', { textContent: CLASSES[id].name }), el('small', { textContent: CLASSES[id].role })); b.setAttribute('aria-pressed', id === pick); return b; }));
+  for (const t of ['Skills', 'Gear']) { $('t' + t).setAttribute('aria-pressed', t === tab); $('p' + t).hidden = t !== tab; }
+  const c = CLASSES[pick], L = loadout(pick);
+  $('kit').replaceChildren(el('p', { textContent: `${c.blurb} ${c.hp} health. ${me().worn[0]?.w ? `Attack with ${WEAPONS[me().worn[0].w].name}: ${WEAPONS[me().worn[0].w].text.toLowerCase()}.` : `Unarmed attack: ${c.fire.name}. Wear a weapon to change it.`}` }), ...['q', 'e', 'x'].map(k => el('div', { className: 'skill' }, el('p', {}, el('b', { textContent: c[k].name }), ` ${c[k].text}. ${c[k].cd}s`), el('div', { className: 'pick' }, ...['Q', 'E'].map((key, i) => { const b = el('button', { className: 'opt', textContent: key, onclick: () => { const n = [...L]; if (n[1 - i] === k) n[1 - i] = n[i]; n[i] = k; P.load[pick] = n; save(); menu(); } }); b.setAttribute('aria-pressed', L[i] === k); b.setAttribute('aria-label', `Put ${c[k].name} on ${key}`); return b; })))));
+  $('perks').replaceChildren(...Object.entries(PERKS[pick]).map(([k, p]) => { const b = el('button', { className: 'opt', onclick: () => { me().perks = me().perks.includes(k) ? me().perks.filter(q => q !== k) : [...me().perks, k].slice(-2); save(); menu(); } }, el('b', { textContent: p.name }), p.text); b.setAttribute('aria-pressed', me().perks.includes(k)); return b; }));
+  gearTab();
+  $('wallet').replaceChildren(el('span', { className: 'purse' }, coin(0), el('b', { textContent: P.gold }), ' gold'), el('span', { className: 'purse' }, coin(1), el('b', { textContent: P.scrap }), ' scrap')); $('bank').replaceChildren(`Best haul ${P.best}. Escaped ${P.out} of ${P.raids}${P.deep ? `, ${P.deep} from the Deep` : ''}.`);
+}
+const restat = () => sheet('stats', pick, me().worn, sel && me()[sel.from][sel.i]); // back to the selected piece, or to plain stats
+function gearTab() {
+  const C = me(), redo = () => { save(); menu(); }, full = C.stash.length >= cap(C), it = sel && C[sel.from][sel.i]; if (!it) sel = null;
+  const todo = (from, i, what) => { if (act(P, pick, from, i, what)) { if (what !== 'improve' && what !== 'open') sel = null; play(what === 'open' ? 'win' : what === 'sell' ? 'coin' : what === 'melt' ? 'pop' : 'gear', .4); redo(); if (what === 'open') { const t = $('tip'); t.classList.remove('reveal'); void t.offsetWidth; t.classList.add('reveal'); } } };
+  const row = (id, from, n, label) => $(id).replaceChildren(...Array.from({ length: n }, (_, i) => { const b = cell(C[from][i], label?.(i) || '', 'none', () => { sel = { from, i }; gearTab(); if (pad.on) $('acts').querySelector('button:not(:disabled)')?.focus(); }, () => todo(from, i, from === 'worn' ? 'keep' : C[from][i].sealed ? 'open' : fits(C[from][i], pick) ? 'wear' : 'send')); if (sel?.from === from && sel.i === i) b.classList.add('sel'); return b; }));
+  $('gname').textContent = 'Worn'; row('worn', 'worn', 4, i => SLOTS[i].name); row('stash', 'stash', Math.max(cap(C), C.stash.length)); $('stn').textContent = `${C.stash.length} of ${cap(C)}`;
+  $('haulbox').hidden = !C.haul.length; row('haul', 'haul', C.haul.length);
+  if (it) $('tip').replaceChildren(...card(it, C.worn, pick, sel.from === 'worn', true)); else $('tip').textContent = 'Pick a piece to wear, sell, melt or improve it. Right click swaps it on or off straight away.';
+  const btn = (t, on, f) => el('button', { className: 'opt', textContent: t, disabled: !on, onclick: f }), go = w => () => todo(sel.from, sel.i, w);
+  $('acts').replaceChildren(...(it?.sealed ? [(b => { b.classList.add('seal'); return b; })(btn('Break the seal', true, go('open'))), sel.from !== 'stash' && btn('Store it sealed', !full, go('keep')), btn(`Sell unopened, +${SEAL.gold} gold`, true, go('sell'))].filter(Boolean) : it ? [sel.from !== 'worn' && fits(it, pick) && btn('Wear', true, go('wear')), !fits(it, pick) && (d => btn(`Send to ${CLASSES[WEAPONS[it.w].cls].name}${d.stash.length >= cap(d) ? ' (stash full)' : ''}`, d.stash.length < cap(d), go('send')))(P.chars[WEAPONS[it.w].cls]), sel.from !== 'stash' && btn('Put in stash', !full, go('keep')), btn(`Sell, +${worth(it)} gold`, true, go('sell')), btn(`Melt, +${SCRAP[it.tier]} scrap`, true, go('melt')), IMPROVE[it.tier] > 0 && btn(`Improve to ${TIERS[it.tier + 1]}, ${IMPROVE[it.tier]} scrap`, P.scrap >= IMPROVE[it.tier], go('improve'))].filter(Boolean) : []));
+  restat();
+  const cost = nextCost(C); $('space').replaceChildren(cost === null ? el('span', { textContent: 'Stash is at full size.' }) : btn(`Add ${STASH.step} stash slots, ${cost} gold`, P.gold >= cost, () => { if (buySpace(P, pick)) { play('chest', .5); redo(); } }));
+  const all = w => () => { for (let i = C.haul.length; i--;) if (!C.haul[i].sealed) act(P, pick, 'haul', i, w); sel = null; redo(); };
+  $('haulacts').replaceChildren(btn('Stash what fits, sell the rest', true, () => { clearHaul(P, pick); sel = null; redo(); }), btn('Sell all', true, all('sell')), btn('Melt all', true, all('melt')));
+  $('shop').replaceChildren(...(P.shop.length ? P.shop.map((it, i) => {
+    const cost = price(it), why = full ? 'Stash full' : cost > P.gold ? `${cost - P.gold} gold short` : '', buy = el('button', { className: 'opt buy', disabled: !!why, onclick: () => { P.gold -= cost; C.stash.push(it); P.shop.splice(i, 1); play('coin', .5); redo(); } }, el('span', {}, coin(0), ` ${cost}`), el('small', { textContent: why || 'Buy' })), peek = () => sheet('stats', pick, C.worn, it);
+    buy.setAttribute('aria-label', `Buy ${itemName(it)} for ${cost} gold${why ? '. ' + why : ''}`); buy.onfocus = peek;
+    const pic = el('div', { className: 'it r' + it.tier + (starred(it) ? ' star' : '') + (fits(it, pick) ? '' : ' off') }, copy(icon(it.slot, it.tier, it.w))); return el('div', { className: 'ware', onpointerenter: peek, onpointerleave: restat }, pic, el('div', {}, ...card(it, C.worn, pick)), buy);
+  }) : [el('p', { className: 'keys', textContent: 'Sold out. New stock after your next raid.' })]));
+}
+$('tSkills').onclick = () => { tab = 'Skills'; menu(); }; $('tGear').onclick = () => { tab = 'Gear'; menu(); };
+let bagKey = '';
+function bagUI(me, force) { const k = JSON.stringify([me.gear, me.bag]); if (k === bagKey && !force) return; bagKey = k; const L = game.link, go = m => () => L.cmd(m);
+  $('bworn').replaceChildren(...me.gear.map((it, s) => cell(it, SLOTS[s].name, 'btip', go({ c: 'stow', s }), go({ c: 'shed', s })))); $('bbag').replaceChildren(...Array.from({ length: BAG }, (_, i) => cell(me.bag[i], '', 'btip', go({ c: 'equip', i }), go({ c: 'drop', i })))); $('bn').textContent = `${me.bag.length} of ${BAG}`; sheet('bstats', game.self.cls, me.gear); $('btip').textContent = pad.on ? 'D-pad to choose, A to swap, X to drop. The dungeon does not wait.' : 'Click to swap. Right click to drop. The dungeon does not wait.'; }
+function toggleBag(v = $('bag').hidden) { $('bag').hidden = !v; leavePanel(); if (!v) document.activeElement?.blur(); document.body.classList.toggle('open', v); if (v) $('offer').hidden = true; if (v && game?.last?.me) bagUI(game.last.me, true); }
+function pause(v) { if (game.link.local) game.paused = v; $('pause').hidden = !v; keys.clear(); mouse.b = 0; document.body.classList.toggle('play', !v); if (v) $('resume').focus(); else document.activeElement?.blur(); }
+$('resume').onclick = () => pause(false); $('quit').onclick = () => { P.away = null; save(); home(); };
+function demo() { const s = BOT_NAMES.slice(0, 8).map((name, i) => ({ name, cls: CLASS_IDS[(i + (Math.random() * 6 | 0)) % 6], team: i + 1, bot: true })); game = new Game(new LocalLink(s, true), true); for (let i = 0; i < 240; i++) game.step(); }
+function show(what) { toggleBag(false); $('offer').hidden = true; for (const i of ['menu', 'hud', 'lobby', 'end', 'pause']) $(i).hidden = !what.includes(i); document.body.classList.toggle('play', what === 'hud'); }
+function home() { game?.link.close(); show('menu'); menu(); if (sel) $('acts').scrollIntoView({ block: 'center' }); demo(); }
+function begin(link) { game?.link.close(); game = new Game(link, false); game.onEnd = finish; game.lost = () => { if (!game.done) { home(); $('neterr').textContent = 'Connection lost. A bot took over your character.'; } }; show('hud'); }
+function solo() {
+  wake(); mode = 'solo'; sel = null; const gear = enter(P, pick); save();
+  const trio = $('trio').checked, n = trio ? 9 : RAID.size, names = [...BOT_NAMES].sort(() => Math.random() - .5), others = CLASS_IDS.filter(c => c !== pick).sort(() => Math.random() - .5);
+  const seats = Array.from({ length: n }, (_, i) => i ? { name: names[i], cls: others[i % 5], team: trio ? (i / 3 | 0) + 1 : i + 1, bot: true, sk: [Math.random() < .4 ? 'x' : 'q', 'e'], perks: Object.keys(PERKS[others[i % 5]]).sort(() => Math.random() - .5).slice(0, 2), gear: Math.random() < .6 ? [(() => { let w; do w = makeGear(Math.random, 1, others[i % 5], 0); while (!fits(w, others[i % 5])); return w; })()] : [] } : { name: 'You', cls: pick, team: 1, sk: loadout(pick), perks: me().perks, gear });
+  begin(new LocalLink(seats));
+}
+function finish(r) {
+  if (mode === 'solo') { settle(P, pick, r); P.shop = stock(); save(); }
+  play(r.out ? 'win' : 'lose', .7); setTimeout(() => {
+    if (!game?.done) return; $('bag').hidden || toggleBag(false); show('hud end'); $('endh').textContent = r.out ? 'You got out' : 'Snuffed out'; $('endp').textContent = r.out ? `You climbed out${r.floor === 2 ? ' of the Tallow Deep' : ''} with ${r.value} gold of loot${r.loot.length ? `, ${r.loot.length} pieces of gear included` : ''}.` : `${r.by} got you${r.floor === 2 ? ' in the Tallow Deep' : ''}. You left ${r.lost} gold and ${r.lostItems} pieces of gear on the floor.`;
+    $('endl').replaceChildren(...[['Rivals snuffed', r.kills], ['Damage to rivals', r.dealt], ['Time in the dungeon', `${r.time / 60 | 0}:${String(r.time % 60).padStart(2, '0')}`], ['Gold in the bank', P.gold]].map(([a, b]) => el('li', {}, el('span', { textContent: a }), el('span', { textContent: b })))); const haul = mode === 'solo' && me().haul.length; $('back').textContent = haul ? `Sort ${haul} new piece${haul > 1 ? 's' : ''}` : 'Change class'; const shut = haul ? me().haul.findIndex(i => i.sealed) : -1; if (haul) { tab = 'Gear'; sel = { from: 'haul', i: Math.max(0, shut) }; } if (shut >= 0) $('back').textContent = 'Open your sealed relic'; $(haul ? 'back' : 'again').focus();
+  }, 1100);
+}
+let ws = null;
+function goOnline() {
+  wake(); $('neterr').textContent = ''; mode = 'net'; let token = store.get('token', ''); if (!token) { token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); store.set('token', token); }
+  for (const k of ['name', 'room', 'squad']) store.set(k, $(k).value.trim());
+  const fail = () => { home(); $('neterr').textContent = 'Could not reach the server.'; };
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'); ws.onerror = fail;
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', token, name: $('name').value.trim(), room: $('room').value.trim(), squad: $('squad').value.trim(), cls: pick, sk: loadout(pick), perks: me().perks }));
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'lobby') { show('lobby'); $('lobt').textContent = `Starts in ${m.in}s. Empty seats are filled with bots.`; $('loblist').replaceChildren(...m.who.map(w => el('li', {}, el('span', { textContent: w[0] + (w[2] ? ` (${w[2]})` : '') }), el('span', { textContent: CLASSES[w[1]].name })))); } if (m.t === 'go') { const l = new NetLink(ws); begin(l); const on = ws.onmessage; ws.onmessage = e => { const q = JSON.parse(e.data); if (q.t === 'bank') return; on(e); }; game.receive(m); } };
+  ws.onclose = () => { if (!$('lobby').hidden) fail(); };
+}
+$('solo').onclick = solo; $('online').onclick = goOnline; $('lobgo').onclick = () => ws.send('{"t":"start"}'); $('lobout').onclick = () => { ws.onclose = null; ws.close(); home(); };
+$('again').onclick = () => { if (mode === 'solo') solo(); else { game.link.close(); goOnline(); } }; $('back').onclick = home;
+if (new URLSearchParams(location.search).has('online')) fetch('/api/hello').then(r => r.json()).then(() => { $('net').hidden = false; for (const k of ['name', 'room', 'squad']) $(k).value = store.get(k, ''); const q = new URLSearchParams(location.search).get('room'); if (q) $('room').value = q; }).catch(() => { });
+
+// ---------------------------------------------------------------- input
+const playing = () => game && !game.demo && $('end').hidden && $('lobby').hidden && $('pause').hidden;
+addEventListener('keydown', e => { if (e.code === 'Escape' && !$('pause').hidden) return pause(false); if (!playing() || !game) return; if (e.code === 'Tab' || e.code === 'KeyI') { e.preventDefault(); if (!e.repeat) toggleBag(); return; } if (e.code === 'KeyR' && !e.repeat) game.quickWear(); if (e.code === 'KeyM' && !e.repeat) setMute(!muted()); if (e.code === 'Escape') return $('bag').hidden ? pause(true) : toggleBag(false); useKeys(); keys.add(e.code); if (/Space|Arrow|Tab/.test(e.code)) e.preventDefault(); }); addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.b = 0; });
+const at = e => { mouse.x = e.clientX / SC; mouse.y = e.clientY / SC; };
+view.addEventListener('pointerdown', e => { if (!playing()) return; e.preventDefault(); useKeys(); at(e); mouse.b = e.buttons; });
+addEventListener('pointermove', e => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 3) useKeys(); at(e); if (playing() && e.target === view) mouse.b = e.buttons; });
+addEventListener('pointerup', e => { mouse.b = e.buttons; }); addEventListener('contextmenu', e => { if (playing()) e.preventDefault(); });
+
+// Whichever device you touched last is the one in use, and the on-screen prompts follow it.
+const LABEL = { bQ: ['Q', 'LB'], bE: ['E', 'RB'], bF: ['F', 'X'], bB: ['Tab', 'Y'] };
+function device(on) { if (pad.on === on) return; pad.on = on; keys.clear(); mouse.b = 0; document.body.classList.toggle('pad', on); for (const k in LABEL) $(k).children[0].textContent = LABEL[k][+on]; }
+function useKeys() { device(false); }
+function padFrame(now) {
+  if (poll(() => device(true)) === 'lost') { device(false); pad.on = false; document.body.classList.remove('pad'); for (const k in LABEL) $(k).children[0].textContent = LABEL[k][0]; if (playing()) pause(true); return; }
+  if (!pad.on) return; const open = id => !$(id).hidden;
+  if (open('pause')) { if (pad.hit(9) || pad.hit(1)) return pause(false); return navigate($('pause'), false, now); }
+  if (open('end')) return navigate($('end'), false, now);
+  if (open('lobby')) return navigate($('lobby'), false, now);
+  if (open('menu')) { if (pad.hit(4) || pad.hit(5)) { tab = tab === 'Skills' ? 'Gear' : 'Skills'; menu(); } if (pad.hit(9)) return $('solo').click(); return navigate($('menu'), false, now); }
+  if (!playing()) return; if (pad.hit(9)) return pause(true); if (pad.hit(3)) return toggleBag(); if (open('bag')) { if (pad.hit(1)) return toggleBag(false); navigate($('bag'), true, now); } else if (pad.hit(12)) game.quickWear();
+}
+
+// ---------------------------------------------------------------- loop
+home(); let prev = performance.now();
+function loop(t) { const dt = Math.max(0, Math.min(.25, (t - prev) / 1000)); prev = t; padFrame(t); if (game?.demo && game.done) demo(); game?.frame(dt); requestAnimationFrame(loop); } requestAnimationFrame(loop);
+globalThis.wick = { get game() { return game; } };
