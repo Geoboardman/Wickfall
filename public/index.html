@@ -54,8 +54,8 @@ input[type=text]{background:#fff8e6;border:2px solid var(--ink);padding:8px 10px
 #mini{position:absolute;top:10px;right:10px;width:148px;height:148px;image-rendering:pixelated;background:#0c070ccc}
 #left{white-space:pre-line;position:absolute;top:160px;right:10px;text-align:right}
 #feed{position:absolute;top:10px;left:12px;font-size:20px;max-width:42vw}
-#squad{position:absolute;left:12px;bottom:14px;display:grid;gap:6px;width:170px}.mate{display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:center;font-size:17px;line-height:1.1}.mate canvas{width:28px;height:32px;image-rendering:pixelated}.mate .track{height:10px}.mate i{display:block;height:100%;background:#7fd08a}.mate.low{color:#ffb13d}.mate.low i{background:#ff5a3a}.mate.relit{color:#ffe9a0}.mate.relit i{background:#ffe9a0}
-@media(max-width:900px){#squad{bottom:104px}}
+#mates{position:absolute;left:12px;bottom:14px;display:grid;gap:6px;width:170px}.mate{display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:center;font-size:17px;line-height:1.1}.mate canvas{width:28px;height:32px;image-rendering:pixelated}.mate .track{height:10px}.mate i{display:block;height:100%;background:#7fd08a}.mate.low{color:#ffb13d}.mate.low i{background:#ff5a3a}.mate.relit{color:#ffe9a0}.mate.relit i{background:#ffe9a0}
+@media(max-width:900px){#mates{bottom:104px}}
 #gets{position:absolute;left:50%;bottom:132px;transform:translateX(-50%);text-align:center;font-size:22px;white-space:nowrap}
 #bar{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:8px;align-items:flex-end;max-width:calc(100vw - 16px)}
 #hp{width:min(310px,40vw)}#hpt{display:flex;justify-content:space-between}.track{height:18px;background:#2b1219;border:2px solid #0c060a}#hpf{height:100%;background:var(--ember)}
@@ -71,7 +71,7 @@ body.pad{cursor:none}body.pad .it:focus,body.pad button:focus,body.pad input:foc
 <canvas id="view" aria-label="Game view"></canvas>
 <div id="hud" hidden>
  <div id="feed" aria-live="off"></div>
- <div id="squad"></div>
+ <div id="mates"></div>
  <div id="top"><div id="clock">4:00</div><div id="note"></div></div>
  <canvas id="mini" width="128" height="128"></canvas><div id="left"></div>
  <div id="gets"></div>

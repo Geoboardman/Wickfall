@@ -212,7 +212,7 @@ class Game {
   }
   squad(L) { // teammates on this floor, with health or time left
     const mates = L.p.filter(p => this.roster.get(p[0]).team === this.self.team), key = mates.map(p => `${p[0]}:${p[4]}:${p[9]}:${p[10]}`).join(); if (key === this.sk) return; this.sk = key;
-    $('squad').replaceChildren(...mates.map(p => { const m = this.roster.get(p[0]), bar = el('div', { className: 'track' }, el('i')), low = p[9]; bar.firstChild.style.width = (low ? (p[10] || p[9]) * 100 : p[4]) + '%'; return el('div', { className: 'mate' + (low ? p[10] ? ' relit' : ' low' : '') }, portrait(p[0] && m.cls), el('div', {}, el('span', { textContent: m.name + (low ? p[10] ? ', relighting' : ', guttering' : '') }), bar)); }));
+    $('mates').replaceChildren(...mates.map(p => { const m = this.roster.get(p[0]), bar = el('div', { className: 'track' }, el('i')), low = p[9]; bar.firstChild.style.width = (low ? (p[10] || p[9]) * 100 : p[4]) + '%'; return el('div', { className: 'mate' + (low ? p[10] ? ' relit' : ' low' : '') }, portrait(p[0] && m.cls), el('div', {}, el('span', { textContent: m.name + (low ? p[10] ? ', relighting' : ', guttering' : '') }), bar)); }));
   }
   hud(dt) {
     const L = this.last, me = L.me, c = CLASSES[this.self.cls], set = (id, s) => { const e = $(id); if (e.textContent !== s) e.textContent = s; };
