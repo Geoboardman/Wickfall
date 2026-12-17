@@ -1,8 +1,9 @@
-import { TICK, DT, TILE, MAP, RAID, MOBS, FLOORS, rulesFor, BTN, CLASSES, CLASS_IDS, SLOTS, TIERS, TIER_GOLD, PERKS, MODS, BAG, itemName, itemText, worth, WEAPONS, fits, fireOf, makeGear, lines, compare, totals, starred, STAR, SEAL } from '/shared/config.js';
+import { TICK, DT, TILE, MAP, RAID, MOBS, FLOORS, rulesFor, BTN, CLASSES, CLASS_IDS, SLOTS, TIERS, TIER_GOLD, PERKS, MODS, BAG, itemName, itemText, worth, WEAPONS, fits, fireOf, makeGear, lines, compare, totals, statsOf, starred, STAR, SEAL } from '/shared/config.js';
 import { loadProfile, act, buySpace, clearHaul, enter, settle, cap, nextCost, SCRAP, IMPROVE, STASH } from '/shared/stash.js';
 import { makeMap, movePlayer, stepBullet, solid, los } from '/shared/map.js';
 import { Room } from '/shared/sim.js';
-import { sprite, footColor, orb, BULLET, digits, bakeMap, cv, icon } from './art.js';
+import { sprite, footColor, orb, BULLET, digits, bakeMap, cv, icon, drawShot } from './art.js';
+import { Preview } from './preview.js';
 import { pad, PAD, poll, navigate, leavePanel, rumble } from './pad.js';
 import { play, setMute, muted, wake } from './sound.js';
 
@@ -161,10 +162,7 @@ class Game {
 
     // bullets go over the darkness so they are always readable
     for (const b of this.bul.values()) {
-      const bx = b.px + (b.x - b.px) * al, by = b.py + (b.y - b.py) * al; if (!vis(bx, by) || !los(this.map, x, y, bx, by)) continue; const foe = b.tm !== this.self.team, X = bx - cx, Y = by - cy, col = foe && b.tm ? '#ff4f6a' : BULLET[b.k];
-      if (b.k === 'snare' || b.k === 'mine') { g.fillStyle = foe ? '#ff4f6a' : col; const q = b.k === 'snare' ? 5 : 3; for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) g.fillRect(X + u * q * .6 - 1 | 0, Y + v * q * .6 - 1 | 0, 2, 2); g.fillRect(X - 1 | 0, Y - 1 | 0, 2, 2); continue; }
-      if (b.k === 'thorn' || b.k === 'needle') { const c = Math.cos(b.a), s = Math.sin(b.a), l = b.k === 'thorn' ? 9 : 6; g.lineWidth = foe ? 5 : 2; g.strokeStyle = foe ? '#1a0410' : col + 'aa'; g.beginPath(); g.moveTo(X - c * l, Y - s * l); g.lineTo(X + c * 2, Y + s * 2); g.stroke(); if (foe) { g.lineWidth = 3; g.strokeStyle = col; g.stroke(); } }
-      const o = orb(b.r, col, foe); g.drawImage(o, Math.round(X) - (o.width >> 1), Math.round(Y) - (o.height >> 1));
+      const bx = b.px + (b.x - b.px) * al, by = b.py + (b.y - b.py) * al; if (!vis(bx, by) || !los(this.map, x, y, bx, by)) continue; drawShot(g, b, bx - cx, by - cy, b.tm !== this.self.team);
     }
     if (this.focus && !this.done) { g.fillStyle = '#fff'; g.fillRect(x - cx - 2 | 0, y - cy - 2 | 0, 5, 5); g.fillStyle = '#ff2d55'; g.fillRect(x - cx - 1 | 0, y - cy - 1 | 0, 3, 3); }
     for (const q of this.nums) { q.t += dt; digits(g, q.v, q.x - cx | 0, q.y - cy - q.t * 22 | 0, q.c); } this.nums = this.nums.filter(q => q.t < .7);
@@ -250,12 +248,24 @@ function cell(it, label, tip, click, alt) {
 }
 const roll = (slot, cls = pick) => makeGear(Math.random, Math.random() < .25 ? 2 : 1, cls, slot), stock = () => { let w; do w = roll(0); while (!fits(w, pick)); return [w, roll(), roll(1 + (Math.random() * 3 | 0))]; }, price = i => Math.round(worth(i) * 1.8);
 if (!P.shop.length) P.shop = stock();
+// ---- skills tab: every row plays its skill for real, with your weapon and your passives
+let stages = [];
+const actor = { weapon: Game.prototype.weapon, bar: Game.prototype.bar }, act1 = (...a) => Game.prototype.hero.apply(actor, a);
+function skillTab(c, L) {
+  const C = me(), gun = C.worn[0], T = Object.fromEntries(totals(pick, C.worn).map(t => [t.label, t.text])), cool = statsOf(C.worn).cool; stages = [];
+  const stage = k => { const v = el('canvas', { className: 'stage' }); v.setAttribute('role', 'img'); v.setAttribute('aria-label', 'Preview'); stages.push(new Preview(v, pick, k, C.perks, gun, act1)); return v; };
+  $('who').replaceChildren(el('p', { textContent: c.blurb }), el('div', { className: 'pills' }, el('span', { textContent: `${T.Health} health` }), el('span', { textContent: `${T.Speed} speed` })));
+  const row = (k, name, text, side, on) => el('div', { className: 'skill' + (on ? ' on' : '') }, stage(k), el('div', { className: 'what' }, el('b', { textContent: name }), el('p', { textContent: text })), side);
+  $('kit').replaceChildren(row('fire', gun?.w ? WEAPONS[gun.w].name : c.fire.name, gun?.w ? WEAPONS[gun.w].text : 'Unarmed attack. Wear a weapon to change it', el('div', { className: 'side' }, el('small', { textContent: 'Attack' })), true),
+    ...['q', 'e', 'x'].map(k => row(k, c[k].name, c[k].text, el('div', { className: 'side' }, el('small', { textContent: `${Math.round(c[k].cd * cool * 10) / 10}s wait` }), el('div', { className: 'pick' }, ...['Q', 'E'].map((key, i) => { const b = el('button', { className: 'key', textContent: key, onclick: () => { const n = [...L]; if (n[1 - i] === k) n[1 - i] = n[i]; n[i] = k; P.load[pick] = n; play('gear', .35); save(); menu(); } }); b.setAttribute('aria-pressed', L[i] === k); b.setAttribute('aria-label', `Put ${c[k].name} on ${key}`); return b; }))), L.includes(k))));
+  $('pn').textContent = `${C.perks.length} of 2 chosen`;
+  $('perks').replaceChildren(...Object.entries(PERKS[pick]).map(([k, p]) => { const b = el('button', { className: 'perk', onclick: () => { C.perks = C.perks.includes(k) ? C.perks.filter(q => q !== k) : [...C.perks, k].slice(-2); play('gear', .35); save(); menu(); } }, el('i', {}), el('span', {}, el('b', { textContent: p.name }), p.text)); b.setAttribute('aria-pressed', C.perks.includes(k)); return b; }));
+}
 function menu() {
   $('cls').replaceChildren(...CLASS_IDS.map(id => { const b = el('button', { onclick: () => { pick = id; sel = null; store.set('cls', id); menu(); } }, portrait(id), el('span', { textContent: CLASSES[id].name }), el('small', { textContent: CLASSES[id].role })); b.setAttribute('aria-pressed', id === pick); return b; }));
   for (const t of TABS) { $('t' + t).setAttribute('aria-pressed', t === tab); $('p' + t).hidden = t !== tab; }
   const c = CLASSES[pick], L = loadout(pick);
-  $('kit').replaceChildren(el('p', { textContent: `${c.blurb} ${c.hp} health. ${me().worn[0]?.w ? `Attack with ${WEAPONS[me().worn[0].w].name}: ${WEAPONS[me().worn[0].w].text.toLowerCase()}.` : `Unarmed attack: ${c.fire.name}. Wear a weapon to change it.`}` }), ...['q', 'e', 'x'].map(k => el('div', { className: 'skill' }, el('p', {}, el('b', { textContent: c[k].name }), ` ${c[k].text}. ${c[k].cd}s`), el('div', { className: 'pick' }, ...['Q', 'E'].map((key, i) => { const b = el('button', { className: 'opt', textContent: key, onclick: () => { const n = [...L]; if (n[1 - i] === k) n[1 - i] = n[i]; n[i] = k; P.load[pick] = n; save(); menu(); } }); b.setAttribute('aria-pressed', L[i] === k); b.setAttribute('aria-label', `Put ${c[k].name} on ${key}`); return b; })))));
-  $('perks').replaceChildren(...Object.entries(PERKS[pick]).map(([k, p]) => { const b = el('button', { className: 'opt', onclick: () => { me().perks = me().perks.includes(k) ? me().perks.filter(q => q !== k) : [...me().perks, k].slice(-2); save(); menu(); } }, el('b', { textContent: p.name }), p.text); b.setAttribute('aria-pressed', me().perks.includes(k)); return b; }));
+  skillTab(c, L);
   gearTab();
   $('wallet').replaceChildren(el('span', { className: 'purse' }, coin(0), el('b', { textContent: P.gold }), ' gold'), el('span', { className: 'purse' }, coin(1), el('b', { textContent: P.scrap }), ' scrap')); $('bank').replaceChildren(`Best haul ${P.best}. Escaped ${P.out} of ${P.raids}${P.deep ? `, ${P.deep} from the Deep` : ''}.`);
 }
@@ -342,5 +352,5 @@ function padFrame(now) {
 
 // ---------------------------------------------------------------- loop
 home(); let prev = performance.now();
-function loop(t) { const dt = Math.max(0, Math.min(.25, (t - prev) / 1000)); prev = t; padFrame(t); if (game?.demo && game.done) demo(); game?.frame(dt); requestAnimationFrame(loop); } requestAnimationFrame(loop);
+function loop(t) { const dt = Math.max(0, Math.min(.25, (t - prev) / 1000)); prev = t; padFrame(t); if (game?.demo && game.done) demo(); game?.frame(dt); if (game?.demo && tab === 'Skills') for (const s of stages) try { s.frame(dt); } catch (e) { stages = stages.filter(q => q !== s); console.error('preview', s.cls, s.skill, e); } requestAnimationFrame(loop); } requestAnimationFrame(loop);
 globalThis.wick = { get game() { return game; } };

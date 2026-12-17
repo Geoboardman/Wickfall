@@ -17,6 +17,7 @@ const P = {
   moth: { k: '#1a1418', g: '#8c7a6a', G: '#c9b79a', d: '#5c4a44', e: '#ffd23a', o: '#ff8a2a' },
   weeper: { k: '#2a1a12', w: '#f3e3b8', W: '#d9b978', d: '#a8803f', e: '#3a1a0c', o: '#ff8a2a', y: '#fff3b0', b: '#5b8fa8' },
   chandler: { k: '#1c100c', a: '#5a2c1e', A: '#84432a', w: '#f3e3b8', W: '#d9b978', e: '#ffd23a', o: '#ff8a2a', y: '#fff3b0', m: '#7d848c', M: '#b4bcc4', d: '#a8803f' },
+  dummy: { k: '#1a1013', s: '#d9b36a', S: '#a87f3e', w: '#6b4226', r: '#c8371f' },
   chest: { k: '#170f0c', b: '#6b4226', B: '#946038', m: '#c9a256', e: '#fff0b0' },
 };
 const S = {
@@ -37,6 +38,7 @@ const S = {
   moth: ['.kk..........kk.', 'kGgk..o..o..kgGk', 'kGGgk.k..k.kgGGk', 'kGeGgkkddkkgGeGk', 'kGGGgkdGGdkgGGGk', '.kGGgkeddekgGGk.', '..kggkdGGdkggk..', '...kkkddddkkk...', '..kgGkdGGdkGgk..', '..kGgk.kk.kgGk..', '...kk......kk...'],
   weeper: ['......oy......', '......oy......', '.....kyok.....', '.....kkkk.....', '....kwwwWk....', '...kwwwwWWk...', '...kwkwwkWk...', '...kebwwebk...', '...kwbwwbWk...', '..kwwbwwbWWk..', '..kwwwkkwWWk..', '..kwwwwwwWWk..', '.kwwWwwwWWWdk.', '.kwwWwwwWWddk.', 'kwwWWWWWWWdddk', 'kkkkkkkkkkkkkk'],
   chandler: ['..o...o...oo...o...o....', '..y...y...yy...y...y....', '..w...w...ww...w...w....', '..w...w...ww...w...w....', '.mmmmmmmmmmmmmmmmmmm....', '...k....kkkkkk....k.....', '......kkwwwwwwkk........', '.....kwwwwwwwwWWk.......', '.....kwkkwwwkkwWk.......', '.....kwkekwkekwWk....kk.', '.....kwwwwwwwwWWk...kMMk', '......kwkwkwkwWk....kMmk', '....kkkkwwwwwWkkkk..kmmk', '...kAAaakkkkkkaaAAk.kMk.', '..kAAaaaaAAaaaaaAAakMk..', '.kAAakaaaAAaaaakaAakk...', '.kAak.kaaAAaaak.kaak....', '.kwwk.kaaAAaaak.kwwk....', '.kwWk.kaaAAaaak.kwWk....', '..kk.kAaaAAaaaak.kk.....', '.....kAaaAAaaaak........', '....kAAaaAAaaaaak.......', '....kdwWdkkdwWdwk.......', '....kkkkk..kkkkkk.......'],
+  dummy: ['....kkkkkk....', '...kssssSSk...', '...ksksksSk...', '...kssssSSk...', '....kkkkkk....', '.kkkssssSSkkk.', 'kwwksrrrsSkwwk', '.kkksrsrsSkkk.', '...ksrrrsSk...', '...kssssSSk...', '....kkkkkk....', '.....kwwk.....', '.....kwwk.....', '.....kwwk.....', '....kwwwwk....', '....kkkkkk....'],
   chest: ['.kkkkkkkkkkkk.','kBBBBBmmBBBBbk','kBBBBBmmBBBbbk','kmmmmmmmmmmmmk','kkkkkkeekkkkkk','kBBBBkeekBBBbk','kBBBBBmmBBBbbk','kbbbbbmmbbbbbk','kmbbbbbbbbbbmk','.kkkkkkkkkkkk.'],
   chestOpen: ['.kkkkkkkkkkkk.','kbbbbbbbbbbbbk','kkkkkkkkkkkkkk','k............k','kkkkkkkkkkkkkk','kBBBBkmmkBBBbk','kBBBBBmmBBBbbk','kbbbbbmmbbbbbk','kmbbbbbbbbbbmk','.kkkkkkkkkkkk.'],
 };
@@ -135,4 +137,12 @@ export function icon(slot, tier, w = '', sealed = 0) {
   if (sealed) w = 'sealed';
   const key = 'i' + slot + tier + w; if (cache[key]) return cache[key]; const c = cv(11, 11), g = c.getContext('2d'), m = { k: '#140d14', T: TIERC[tier][0], t: TIERC[tier][1], b: '#6b4226', o: '#ff8a3a', w: '#e9e2c9', g: '#ffe98a', s: '#f4ecd8', r: '#c8371f', p: '#ff9a80', y: '#fff0b0' };
   (WICON[w] || ICON[slot]).forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = m[ch]; g.fillRect(x, y, 1, 1); } })); return (cache[key] = c);
+}
+
+// One bullet at screen position X, Y
+export function drawShot(g, b, X, Y, foe) {
+  const col = foe && b.tm ? '#ff4f6a' : BULLET[b.k];
+  if (b.k === 'snare' || b.k === 'mine') { g.fillStyle = foe ? '#ff4f6a' : col; const q = b.k === 'snare' ? 5 : 3; for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) g.fillRect(X + u * q * .6 - 1 | 0, Y + v * q * .6 - 1 | 0, 2, 2); g.fillRect(X - 1 | 0, Y - 1 | 0, 2, 2); return; }
+  if (b.k === 'thorn' || b.k === 'needle') { const c = Math.cos(b.a), s = Math.sin(b.a), l = b.k === 'thorn' ? 9 : 6; g.lineWidth = foe ? 5 : 2; g.strokeStyle = foe ? '#1a0410' : col + 'aa'; g.beginPath(); g.moveTo(X - c * l, Y - s * l); g.lineTo(X + c * 2, Y + s * 2); g.stroke(); if (foe) { g.lineWidth = 3; g.strokeStyle = col; g.stroke(); } }
+  const o = orb(b.r, col, foe); g.drawImage(o, Math.round(X) - (o.width >> 1), Math.round(Y) - (o.height >> 1));
 }

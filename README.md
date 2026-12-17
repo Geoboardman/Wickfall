@@ -20,6 +20,7 @@ Play it: https://geoboardman.github.io/Wickfall/
 | `shared/map.js` | Dungeon layout, movement, bullets, line of sight |
 | `shared/bot.js` | Bots. They press the same buttons you do |
 | `public/client.js` | Drawing, input, menus, stash |
+| `public/preview.js` | The live skill previews in the menu. `PLAN` sets where everyone stands |
 | `public/pad.js` | Xbox controller: mapping, dead zone, aim assist strength |
 | `public/art.js` | Sprites, written as rows of characters |
 | `server/server.js` | Serves the files. Also holds the parked online mode |
