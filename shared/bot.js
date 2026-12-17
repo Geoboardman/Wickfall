@@ -11,22 +11,25 @@ export function botInput(w, p) {
   const s = p.bs, inp = { mx: 0, my: 0, a: p.a, b: 0 }, k = w.k, R = w.R;
   if (s.t === undefined) Object.assign(s, { t: Math.floor(R() * 9), side: R() < .5 ? 1 : -1, skill: .5 + R() * .5, ax: 0 });
   s.t++;
+  if (p.down) { // crawl toward whoever can help
+    const m = w.mates(p).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0]; s.goal = null; if (m) { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d > 14 && los(w.map, p.x, p.y, m.x, m.y)) { inp.mx = (m.x - p.x) / d; inp.my = (m.y - p.y) / d; } } return inp;
+  }
   // --- look
   if (s.t % 6 === 0) {
     let best = null, bd = 1e9;
-    for (const o of w.players.values()) if (o.alive && o.team !== p.team && !o.safe) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < (o.stealth ? 34 : k - (p.lastHit || -999) < 90 ? 210 : o.bot ? 85 : REACHP + 10) && d * .7 < bd && los(w.map, p.x, p.y, o.x, o.y)) { bd = d * .7; best = o; } }
+    for (const o of w.players.values()) if (o.alive && !o.down && o.team !== p.team && !o.safe) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < (o.stealth ? 34 : k - (p.lastHit || -999) < 90 ? 210 : o.bot ? 85 : REACHP + 10) && d * .7 < bd && los(w.map, p.x, p.y, o.x, o.y)) { bd = d * .7; best = o; } }
     for (const o of w.mobs.values()) if (o.team !== p.team && o.k !== 'bone') { const d = Math.hypot(o.x - p.x, o.y - p.y); if (MOBS[o.k].boss && p.st.tiers < (w.floor === 2 ? 99 : 7)) continue; if (d < 150 && d < bd && los(w.map, p.x, p.y, o.x, o.y)) { bd = d; best = o; } }
     if (best !== s.foe) s.react = Math.round((.5 - s.skill * .3) * TICK);
     s.foe = best; s.err = (R() - .5) * (.42 - s.skill * .26);
     if (R() < .12) s.side *= -1;
   }
   if (s.react > 0) s.react--;
-  let foe = s.foe; if (foe && (foe.k ? !w.mobs.has(foe.id) : !foe.alive || !w.players.has(foe.id))) foe = s.foe = null;
+  let foe = s.foe; if (foe && (foe.k ? !w.mobs.has(foe.id) : !foe.alive || foe.down || !w.players.has(foe.id))) foe = s.foe = null;
   const low = p.hp < p.max * .38, quiet = !foe && k - (p.lastHit || -999) > 60;
   if ((low || (quiet && p.hp < p.max * .6)) && p.dr && !p.drink && s.t % 20 === 0 && (!foe || Math.hypot(foe.x - p.x, foe.y - p.y) > 70)) inp.b |= BTN.DRINK;
 
   // --- where to go
-  if (!s.goal || s.t % 30 === 0) s.goal = pickGoal(w, p, low);
+  if (!s.goal || s.t % (s.goal.rescue ? 10 : 30) === 0) s.goal = pickGoal(w, p, low);
   let gx = 0, gy = 0;
   if (s.goal) {
     const d = Math.hypot(s.goal.x - p.x, s.goal.y - p.y);
@@ -90,6 +93,8 @@ function pickGoal(w, p, low) {
   const close = (list) => { let b = null, bd = 1e9; for (const o of list) { const d = dist(o); if (d < bd) { bd = d; b = o; } } return b && { x: b.x, y: b.y, d: bd }; };
   const worth = p.gold + p.st.tiers * 25, time = w.k / TICK, left = w.rules.length - time;
   const fl = close(w.flues.filter(f => !f.gone && (!f.by || f.by === p.team)));
+  // a teammate is guttering: go and stand by them, unless they are too far gone to reach
+  const hurt = close([...w.players.values()].filter(o => o.down && o.team === p.team)); if (hurt && hurt.d < 60 && left > 8) return { ...hurt, wait: true, rescue: true, urgent: hurt.d < 3 && !p.bs.foe };
   const down = close(w.wells.filter(o => !o.gone)), gone = down && w.deep && [...w.deep.players.values()].some(o => o.alive && !o.bot && o.team === p.team);
   if (gone) return { ...down, well: true, wait: true, urgent: true }; // their person went down, so they follow
   const led = fl && w.flues.some(f => !f.gone && f.by === p.team), tied = [...w.players.values()].some(o => o.alive && !o.bot && o.team === p.team);

@@ -1,12 +1,12 @@
 // Authoritative raid simulation. No DOM, no network: the server, the solo page and the balance tool all run this file.
-import { PVP, TICK, DT, TILE, MAP,  BTN, HITBOX, SIGHT, TIER_GOLD, CLASSES, MOBS, MODS, DEEP, WELLS, FLOORS, rulesFor, CLASS_IDS, PERKS, BAG, statsOf, worth, fits, fireOf, makeGear, compare, starred, SEAL } from './config.js';
+import { PVP, GUTTER, TICK, DT, TILE, MAP,  BTN, HITBOX, SIGHT, TIER_GOLD, CLASSES, MOBS, MODS, DEEP, WELLS, FLOORS, rulesFor, CLASS_IDS, PERKS, BAG, statsOf, worth, fits, fireOf, makeGear, compare, starred, SEAL } from './config.js';
 import { makeMap, rng, movePlayer, slide, los, solid, blocked, field, stepBullet, tileAt } from './map.js';
 import { botInput } from './bot.js';
 
 const T = s => Math.round(s * TICK), TAU = Math.PI * 2;
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 export const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
-export const FLAG = { STANCE: 1, STEALTH: 2, DRINK: 4, DASH: 8, SNARE: 16, SPIRAL: 32, CHARGE: 64, SAFE: 128 };
+export const FLAG = { STANCE: 1, STEALTH: 2, DRINK: 4, DASH: 8, SNARE: 16, SPIRAL: 32, CHARGE: 64, SAFE: 128, DOWN: 256 };
 
 // A sealed piece gives nothing away, not even over the network
 const veil = i => i?.sealed ? { slot: i.slot, tier: i.tier, sealed: 1 } : i;
@@ -59,7 +59,7 @@ export class Room {
       id: this.id(), name: s.name, cls: s.cls, team: s.team, bot: !!s.bot, wire: !s.bot, key: s.key, sk: s.sk || ['q', 'e'], perks: (s.perks || []).filter(k => Object.hasOwn(PERKS[s.cls], k)).slice(0, 2),
       x: (r.cx + .5) * TILE + (i % 2) * 14, y: (r.cy + .5) * TILE + (i >> 1) * 14, a: 0, dt: 0, dx: 0, dy: 0, sp: c.speed,
       gear: [0, 1, 2, 3].map(i => s.gear?.[i] && fits(s.gear[i], s.cls) ? s.gear[i] : null), bag: [], gold: 0, dr: this.rules.draughts, xQ: 1, xE: 1, cF: 0, cQ: 0, cE: 0, stance: 0, stealth: 0, bonus: 0, spiral: 0, snare: 0, ram: null,
-      ch: 0, pb: 0, drink: 0, hold: 0, holdOn: 0, safe: T(3), q: [], bud: 0, ack: 0, kills: 0, dealt: 0, still: 0, combo: 0, nt: 0, march: 0, deep: 0, alive: true, out: { b: [], d: [], e: [] }, known: new Set(), bs: {},
+      ch: 0, pb: 0, drink: 0, hold: 0, holdOn: 0, safe: T(3), q: [], bud: 0, ack: 0, down: 0, downMax: 0, downs: 0, relit: 0, downBy: null, kills: 0, dealt: 0, still: 0, combo: 0, nt: 0, march: 0, deep: 0, alive: true, out: { b: [], d: [], e: [] }, known: new Set(), bs: {},
     };
     if (blocked(this.map, p.x, p.y)) { p.x = (r.cx + .5) * TILE; p.y = (r.cy + .5) * TILE; }
     this.refit(p); p.hp = p.max; this.players.set(p.id, p); return p;
@@ -110,15 +110,19 @@ export class Room {
     }
     if (!v.alive || v.safe > 0) return;
     if (by && by.team) d *= PVP;
+    if (v.down) { // finishing someone off burns their time down
+      v.down -= d * GUTTER.burn * TICK; v.relit = 0; v.lastHit = this.k; if (by?.team) v.downBy = { by, why }; this.emit(v.x, v.y, ['hit', r1(v.x), r1(v.y), Math.max(1, Math.round(d)), by?.id || 0, v.id]);
+      if (v.down <= 0) this.die(v, v.downBy.by, v.downBy.why); return;
+    }
     v.hp -= d; v.hold = 0; v.lastHit = this.k; if (v.drink) v.drink = 0;
-    if (by?.st?.leech && by.alive) by.hp = Math.min(by.max, by.hp + d * by.st.leech);
+    if (by?.st?.leech && by.alive && !by.down) by.hp = Math.min(by.max, by.hp + d * by.st.leech);
     if (by && by.team !== v.team) by.dealt = (by.dealt || 0) + d;
     this.emit(v.x, v.y, ['hit', r1(v.x), r1(v.y), Math.max(1, Math.round(d)), by?.id || 0, v.id]);
-    if (v.hp <= 0) return this.die(v, by, why);
+    if (v.hp <= 0) return this.mates(v).length && v.downs < GUTTER.time.length ? this.gutter(v, by, why) : this.die(v, by, why);
     if (by && has(v, 'bramble') && this.k >= (v.burrs || 0)) { v.burrs = this.k + T(1.2); for (let i = 0; i < 8; i++) this.shoot(v, { a: i * TAU / 8 + .2, s: 180, l: T(.6), r: 3, d: 7 * v.st.dmg, k: 'thorn' }); }
   }
   ready(p, sk, t) { const i = p.sk.indexOf(sk); if (i >= 0) { const k = i ? 'cE' : 'cQ'; p[k] = Math.max(0, p[k] - t); } }
-  heal(p, n) { if (p.alive) p.hp = Math.min(p.max, p.hp + n); }
+  heal(p, n) { if (p.alive && !p.down) p.hp = Math.min(p.max, p.hp + n); }
   onHit(p, v, b) {
     if (has(p, 'kindling') && /ember|spark|ash/.test(b.k)) for (const k of ['cQ', 'cE']) p[k] = Math.max(0, p[k] - T(b.k === 'ember' ? .5 * Math.min(1, p.fire.cd / .55) : .2));
     if (b.k === 'needle' && has(p, 'numbing')) { if (v.k) v.slow = T(.7); else v.snare = Math.max(v.snare, T(.35)); }
@@ -128,7 +132,22 @@ export class Room {
   }
   onKill(p) { if (p.alive && has(p, 'gloaming')) { p.stealth = Math.max(p.stealth, T(2)); p.deep = T(2); p.bonus = Math.max(p.bonus, 2); } }
   drawTime(p) { const f = p.fire; return f.charge ? T(f.charge * (has(p, 'snapshot') ? .55 : 1)) : 24; }
+  // ---- guttering: down but not out ------------------------------------
+  mates(p) { return [...this.players.values()].filter(q => q !== p && q.alive && !q.down && q.team === p.team); }
+  gutter(p, by, why) {
+    p.down = p.downMax = T(GUTTER.time[p.downs++]); p.downBy = { by, why }; p.hp = 0;
+    Object.assign(p, { relit: 0, dt: 0, stance: 0, stealth: 0, deep: 0, spiral: 0, snare: 0, march: 0, bonus: 0, ch: 0, drink: 0, hold: 0, holdOn: 0, ram: null });
+    this.emit(0, 0, ['feed', p.name, '', p.cls, 'gutter'], true); this.emit(p.x, p.y, ['gutter', r1(p.x), r1(p.y), p.id, p.team]);
+    const b = by && this.players.get(by.own || by.id); if (b && b.team !== p.team) this.onKill(b);
+  }
+  smoulder(p) { // one tick of guttering
+    const near = this.mates(p); if (!near.length) return this.die(p, p.downBy.by, p.downBy.why); // nobody left to save you
+    const help = near.find(q => Math.hypot(q.x - p.x, q.y - p.y) < GUTTER.reach && this.k - (q.lastHit ?? -999) > 8);
+    if (!help) { p.relit = 0; if (--p.down <= 0) this.die(p, p.downBy.by, p.downBy.why); return; } // the flame holds while someone tends it
+    if (++p.relit >= T(GUTTER.hold)) { p.down = p.relit = 0; p.hp = p.max * GUTTER.back; p.safe = T(GUTTER.safe); this.emit(0, 0, ['feed', help.name, p.name, help.cls, 'relit'], true); this.emit(p.x, p.y, ['relit', r1(p.x), r1(p.y)]); }
+  }
   die(p, by, why) {
+    p.down = 0;
     p.alive = false; p.hp = 0;
     const boss = by && this.players.get(by.own || by.id);
     if (boss && boss !== p) { boss.kills++; this.onKill(boss); }
@@ -165,6 +184,7 @@ export class Room {
     if (p.q.length < 12) p.q.push({ s: n(inp.s) | 0, mx: Math.max(-1, Math.min(1, n(inp.mx))), my: Math.max(-1, Math.min(1, n(inp.my))), a: n(inp.a), b: n(inp.b) | 0 });
   }
   speedOf(p) {
+    if (p.down) return GUTTER.crawl;
     let v = CLASSES[p.cls].speed * p.st.spd;
     if (p.stealth) v *= CLASSES.snuffer.q.speed; if (p.snare) v *= .45; if (p.drink) v *= .5; if (p.ch) v *= .62; if (p.stance) v *= .7; if (p.march) v *= 1.15;
     return Math.round(v * 100) / 100;
@@ -175,7 +195,7 @@ export class Room {
     p.mv = Math.hypot(inp.mx, inp.my) > .1; p.still = p.mv || p.dt > 0 ? 0 : p.still + 1;
     if (inp.b & (BTN.FIRE | BTN.Q | BTN.E) && p.safe > 1) p.safe = 1;
     movePlayer(this.map, p, inp);
-    if (p.dt > 0) return;
+    if (p.dt > 0 || p.down) return;
     if (hit(BTN.DRINK) && p.dr > 0 && !p.drink && p.hp < p.max) { p.drink = T(this.rules.draughtTime); p.dr--; this.emit(p.x, p.y, ['sfx', 'drink', r1(p.x), r1(p.y)]); }
     const tip = { x: p.x, y: p.y, id: p.id, team: p.team };
     const snd = n => this.emit(p.x, p.y, ['sfx', n, r1(p.x), r1(p.y)]);
@@ -256,7 +276,7 @@ export class Room {
   // Bag commands. i = bag index, s = worn slot
   command(id, m) {
     if (!this.players.has(id)) return this.deep?.command(id, m);
-    const p = this.players.get(id); if (!p?.alive) return; const it = p.bag[m.i], w = p.gear[m.s];
+    const p = this.players.get(id); if (!p?.alive || p.down) return; const it = p.bag[m.i], w = p.gear[m.s];
     const toss = i => this.drop(p.x + Math.cos(p.a) * 22, p.y + Math.sin(p.a) * 22, { ...i, k: 'gear' });
     if (m.c === 'equip' && it && fits(it, p.cls)) { const old = p.gear[it.slot]; p.gear[it.slot] = it; old ? p.bag[m.i] = old : p.bag.splice(m.i, 1); this.refit(p); }
     if (m.c === 'drop' && it) { p.bag.splice(m.i, 1); toss(it); }
@@ -264,6 +284,7 @@ export class Room {
     if (m.c === 'shed' && w) { p.gear[m.s] = null; toss(w); this.refit(p); }
   }
   upkeep(p) {
+    if (p.down) { for (const k of ['cF', 'cQ', 'cE', 'safe']) if (p[k] > 0) p[k]--; if (this.k % 10 === 0 && Math.hypot(p.x - this.zone.x, p.y - this.zone.y) > this.zone.r) this.hurt(p, 4, null, 'the Gutter'); if (p.down) this.smoulder(p); return; }
     for (const k of ['cF', 'cQ', 'cE', 'stance', 'stealth', 'spiral', 'snare', 'safe', 'march', 'deep']) if (p[k] > 0) p[k]--;
     if (!p.stealth) p.bonus = 0;
     if (p.drink) { p.drink--; p.hp = Math.min(p.max, p.hp + this.rules.draughtHeal / T(this.rules.draughtTime)); }
@@ -338,10 +359,10 @@ export class Room {
     }
     let foe = null, fd = m.awake ? c.wake * 1.8 : c.wake;
     if ((m.t + m.id) % 5 === 0 || !m.tg) {
-      for (const o of this.players.values()) if (o.alive && o.team !== m.team && !o.stealth && !o.safe) { const d = Math.hypot(o.x - m.x, o.y - m.y); if (d < fd && los(this.map, m.x, m.y, o.x, o.y)) { fd = d; foe = o; } }
+      for (const o of this.players.values()) if (o.alive && o.team !== m.team && !o.stealth && !o.safe && !o.down) { const d = Math.hypot(o.x - m.x, o.y - m.y); if (d < fd && los(this.map, m.x, m.y, o.x, o.y)) { fd = d; foe = o; } }
       if (m.team) for (const o of this.mobs.values()) if (o.team !== m.team && o.k !== 'bone') { const d = Math.hypot(o.x - m.x, o.y - m.y); if (d < fd && los(this.map, m.x, m.y, o.x, o.y)) { fd = d; foe = o; } }
       m.tg = foe;
-    } else { foe = m.tg; if (foe && (foe.k ? !this.mobs.has(foe.id) : !foe.alive || foe.stealth || !this.players.has(foe.id))) foe = m.tg = null; }
+    } else { foe = m.tg; if (foe && (foe.k ? !this.mobs.has(foe.id) : !foe.alive || foe.down || foe.stealth || !this.players.has(foe.id))) foe = m.tg = null; }
     if (m.awake) m.awake--;
     if (!foe) { const d = Math.hypot(m.hx - m.x, m.hy - m.y); if (c.speed && d > 10) slide(this.map, m, (m.hx - m.x) / d * c.speed * DT * .7, (m.hy - m.y) / d * c.speed * DT * .7, 5); return; }
     const a = m.a = Math.atan2(foe.y - m.y, foe.x - m.x), d = Math.hypot(foe.x - m.x, foe.y - m.y), me = { x: m.x, y: m.y, id: m.id, team: m.team };
@@ -418,7 +439,7 @@ export class Room {
     }
     for (const m of this.mobs.values()) this.mobTick(m);
     for (const b of [...this.bullets.values()]) if (this.bullets.has(b.id)) this.bulletTick(b); // a copy: shots born this tick wait for the next one
-    for (const z of this.zones) { z.l--; if (z.own?.alive) { z.x = z.own.x; z.y = z.own.y; } for (const p of this.players.values()) if (p.alive && p.team === z.team && Math.hypot(p.x - z.x, p.y - z.y) < CLASSES.lampwright.q.radius) p.hp = Math.min(p.max, p.hp + CLASSES.lampwright.q.hps * DT); }
+    for (const z of this.zones) { z.l--; if (z.own?.alive) { z.x = z.own.x; z.y = z.own.y; } for (const p of this.players.values()) if (p.alive && !p.down && p.team === z.team && Math.hypot(p.x - z.x, p.y - z.y) < CLASSES.lampwright.q.radius) p.hp = Math.min(p.max, p.hp + CLASSES.lampwright.q.hps * DT); }
     this.zones = this.zones.filter(z => z.l > 0);
     if (t >= this.rules.length) for (const p of this.players.values()) if (p.alive) this.die(p, null, 'the Gutter');
     for (const w of this.wells) if (t > this.rules.length - WELLS.close) w.gone = true;
@@ -441,7 +462,7 @@ export class Room {
 
   // ---- what one player is allowed to know ------------------------------
   sees(p, o, extra = 0) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d > SIGHT + extra) return false; return d < 20 || los(this.map, p.x, p.y, o.x, o.y) || los(this.map, p.x, p.y, o.x + 5, o.y - 5) || los(this.map, p.x, p.y, o.x - 5, o.y + 5); }
-  flags(p) { return (p.stance ? 1 : 0) | (p.stealth ? 2 : 0) | (p.drink ? 4 : 0) | (p.dt > 0 ? 8 : 0) | (p.snare ? 16 : 0) | (p.spiral ? 32 : 0) | (p.ch ? 64 : 0) | (p.safe ? 128 : 0); }
+  flags(p) { return (p.stance ? 1 : 0) | (p.stealth ? 2 : 0) | (p.drink ? 4 : 0) | (p.dt > 0 ? 8 : 0) | (p.snare ? 16 : 0) | (p.spiral ? 32 : 0) | (p.ch ? 64 : 0) | (p.safe ? 128 : 0) | (p.down ? 256 : 0); }
   hello(id) { return { t: 'go', id, seed: this.seed, floor: this.floor, roster: [...this.players.values()].map(p => [p.id, p.name, p.cls, p.team]), chests: this.chests.map(c => [c.id, c.x, c.y, c.gold]) }; }
   snapshot(id) {
     if (!this.players.has(id)) return this.deep.snapshot(id);
@@ -449,8 +470,8 @@ export class Room {
     const s = { t: 's', k: this.k, ack: p.ack, z: [r1(this.zone.x), r1(this.zone.y), r1(this.zone.r)], n: [...this.players.values()].filter(q => q.alive).length };
     if (o.go) s.go = o.go; if (o.b.length) s.b = o.b; if (o.d.length) s.d = o.d; if (o.e.length) s.e = o.e;
     if (p.result) { s.res = p.result; return s; }
-    s.me = { a: p.a, x: p.x, y: p.y, dt: p.dt, dx: p.dx, dy: p.dy, sp: this.speedOf(p), hp: r1(p.hp), max: p.max, gear: p.gear, bag: p.bag.map(veil), sk: p.sk, xQ: p.xQ, xE: p.xE, chm: this.drawTime(p), gold: p.gold, dr: p.dr, cF: p.cF, cQ: p.cQ, cE: p.cE, ch: p.ch, fl: this.flags(p), hold: p.hold, hf: this.flues.some(f => f.id === p.holdOn) ? 1 : this.wells.some(f => f.id === p.holdOn) ? 2 : 0, kills: p.kills };
-    s.p = []; for (const q of this.players.values()) if (q !== p && q.alive && (q.team === p.team || (q.stealth ? Math.hypot(q.x - p.x, q.y - p.y) < 34 : this.sees(p, q)))) s.p.push([q.id, r1(q.x), r1(q.y), r2(q.a), Math.ceil(q.hp / q.max * 100), this.flags(q), q.mv ? 1 : 0, q.gear[0]?.w || '', q.gear[0]?.tier || 0]);
+    s.me = { a: p.a, x: p.x, y: p.y, dt: p.dt, dx: p.dx, dy: p.dy, sp: this.speedOf(p), hp: r1(p.hp), max: p.max, gear: p.gear, bag: p.bag.map(veil), sk: p.sk, xQ: p.xQ, xE: p.xE, chm: this.drawTime(p), gold: p.gold, dr: p.dr, cF: p.cF, cQ: p.cQ, cE: p.cE, ch: p.ch, down: p.down ? [Math.ceil(p.down / TICK), p.down / p.downMax, p.relit / T(GUTTER.hold)] : 0, fl: this.flags(p), hold: p.hold, hf: this.flues.some(f => f.id === p.holdOn) ? 1 : this.wells.some(f => f.id === p.holdOn) ? 2 : 0, kills: p.kills };
+    s.p = []; for (const q of this.players.values()) if (q !== p && q.alive && (q.team === p.team || (q.stealth ? Math.hypot(q.x - p.x, q.y - p.y) < 34 : this.sees(p, q)))) s.p.push([q.id, r1(q.x), r1(q.y), r2(q.a), Math.ceil(q.hp / q.max * 100), this.flags(q), q.mv ? 1 : 0, q.gear[0]?.w || '', q.gear[0]?.tier || 0, q.down ? r2(q.down / q.downMax) : 0, q.down ? r2(q.relit / T(GUTTER.hold)) : 0]);
     s.m = []; for (const m of this.mobs.values()) if (this.sees(p, m)) s.m.push([m.id, m.k, r1(m.x), r1(m.y), r2(m.a), Math.ceil(m.hp / m.max * 100), m.team]);
     s.i = []; for (const i of this.items.values()) if (this.sees(p, i)) s.i.push([i.id, i.k, r1(i.x), r1(i.y), i.slot ?? 0, i.tier ?? 0, i.sealed ? '' : i.w || '', i.k === 'gear' ? compare(p.cls, p.gear, i).verdict : '', i.k === 'gear' && !i.sealed && starred(i) ? 1 : 0]);
     s.c = this.chests.filter(c => c.open).map(c => c.id);

@@ -33,6 +33,10 @@ A piece is `{ slot, tier, q, mod, mq, w, sealed }`. `q` and `mq` are roll qualit
 
 `RAID` is the rules for the first floor and `DEEP` is what the Tallow Deep changes. `WELLS` controls the ways down. A floor is its own `Room`; `descend()` moves a player from one to the other with everything they carry, and the top room passes input and snapshots along. To add a third floor, extend `rulesFor`, `makeMap` and `placeWorld`.
 
+## Squads
+
+`GUTTER` controls going down and being relit: time left, how long a relight takes, and how many chances you get. Solo players die outright.
+
 ## Rule that keeps multiplayer possible
 
 The client sends buttons and bag commands, and receives a snapshot of what that player can see. It never changes game state itself. Keep new features inside `sim.js` and online play stays a hosting job.

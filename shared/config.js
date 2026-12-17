@@ -26,6 +26,14 @@ export const FLOORS = [null, { name: 'The Halls' }, { name: 'The Tallow Deep' }]
 export const WELLS = { count: 2, close: 25 }; // wells open with the first flue and shut this many seconds before the end
 export const rulesFor = floor => floor === 2 ? { ...RAID, ...DEEP } : RAID;
 
+// Squads only: at zero health you gutter instead of dying, if a teammate on your floor is still standing.
+export const GUTTER = {
+  time: [20, 10],   // seconds before you burn out, first and second time. After that you die outright
+  hold: 3,          // seconds a teammate must stand beside you
+  reach: 20, back: .35, safe: 1.5, crawl: 26,
+  burn: .22,        // seconds lost per point of damage taken while guttering
+};
+
 export const BTN = { FIRE: 1, Q: 2, E: 4, FOCUS: 8, DRINK: 16 };
 export const FOCUS_SPEED = 0.5;
 export const HITBOX = 3.5;   // bullets test against this, not the sprite
