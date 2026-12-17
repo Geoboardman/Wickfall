@@ -219,6 +219,7 @@ class Game {
 
 // ---------------------------------------------------------------- menu
 const BOT_NAMES = ['Osric', 'Maud', 'Tibb', 'Hesper', 'Corvin', 'Wren', 'Aldous', 'Nettle', 'Piers', 'Sable', 'Godwin', 'Ivo'];
+const TABS = ['Skills', 'Gear', 'Controls'];
 let pick = store.get('cls', 'cinder'), mode = 'solo', tab = 'Skills', sel = null; if (!Object.hasOwn(CLASSES, pick)) pick = 'cinder';
 const P = loadProfile(store.get('profile', null), pick), me = () => P.chars[pick];
 const save = () => store.set('profile', P), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
@@ -251,7 +252,7 @@ const roll = (slot, cls = pick) => makeGear(Math.random, Math.random() < .25 ? 2
 if (!P.shop.length) P.shop = stock();
 function menu() {
   $('cls').replaceChildren(...CLASS_IDS.map(id => { const b = el('button', { onclick: () => { pick = id; sel = null; store.set('cls', id); menu(); } }, portrait(id), el('span', { textContent: CLASSES[id].name }), el('small', { textContent: CLASSES[id].role })); b.setAttribute('aria-pressed', id === pick); return b; }));
-  for (const t of ['Skills', 'Gear']) { $('t' + t).setAttribute('aria-pressed', t === tab); $('p' + t).hidden = t !== tab; }
+  for (const t of TABS) { $('t' + t).setAttribute('aria-pressed', t === tab); $('p' + t).hidden = t !== tab; }
   const c = CLASSES[pick], L = loadout(pick);
   $('kit').replaceChildren(el('p', { textContent: `${c.blurb} ${c.hp} health. ${me().worn[0]?.w ? `Attack with ${WEAPONS[me().worn[0].w].name}: ${WEAPONS[me().worn[0].w].text.toLowerCase()}.` : `Unarmed attack: ${c.fire.name}. Wear a weapon to change it.`}` }), ...['q', 'e', 'x'].map(k => el('div', { className: 'skill' }, el('p', {}, el('b', { textContent: c[k].name }), ` ${c[k].text}. ${c[k].cd}s`), el('div', { className: 'pick' }, ...['Q', 'E'].map((key, i) => { const b = el('button', { className: 'opt', textContent: key, onclick: () => { const n = [...L]; if (n[1 - i] === k) n[1 - i] = n[i]; n[i] = k; P.load[pick] = n; save(); menu(); } }); b.setAttribute('aria-pressed', L[i] === k); b.setAttribute('aria-label', `Put ${c[k].name} on ${key}`); return b; })))));
   $('perks').replaceChildren(...Object.entries(PERKS[pick]).map(([k, p]) => { const b = el('button', { className: 'opt', onclick: () => { me().perks = me().perks.includes(k) ? me().perks.filter(q => q !== k) : [...me().perks, k].slice(-2); save(); menu(); } }, el('b', { textContent: p.name }), p.text); b.setAttribute('aria-pressed', me().perks.includes(k)); return b; }));
@@ -278,7 +279,8 @@ function gearTab() {
     const pic = el('div', { className: 'it r' + it.tier + (starred(it) ? ' star' : '') + (fits(it, pick) ? '' : ' off') }, copy(icon(it.slot, it.tier, it.w))); return el('div', { className: 'ware', onpointerenter: peek, onpointerleave: restat }, pic, el('div', {}, ...card(it, C.worn, pick)), buy);
   }) : [el('p', { className: 'keys', textContent: 'Sold out. New stock after your next raid.' })]));
 }
-$('tSkills').onclick = () => { tab = 'Skills'; menu(); }; $('tGear').onclick = () => { tab = 'Gear'; menu(); };
+for (const t of TABS) $('t' + t).onclick = () => { tab = t; menu(); };
+$('pausekeys').append($('pControls').querySelector('table').cloneNode(true)); // one table, shown in both places
 let bagKey = '';
 function bagUI(me, force) { const k = JSON.stringify([me.gear, me.bag]); if (k === bagKey && !force) return; bagKey = k; const L = game.link, go = m => () => L.cmd(m);
   $('bworn').replaceChildren(...me.gear.map((it, s) => cell(it, SLOTS[s].name, 'btip', go({ c: 'stow', s }), go({ c: 'shed', s })))); $('bbag').replaceChildren(...Array.from({ length: BAG }, (_, i) => cell(me.bag[i], '', 'btip', go({ c: 'equip', i }), go({ c: 'drop', i })))); $('bn').textContent = `${me.bag.length} of ${BAG}`; sheet('bstats', game.self.cls, me.gear); $('btip').textContent = pad.on ? 'D-pad to choose, A to swap, X to drop. The dungeon does not wait.' : 'Click to swap. Right click to drop. The dungeon does not wait.'; }
@@ -334,7 +336,7 @@ function padFrame(now) {
   if (open('pause')) { if (pad.hit(9) || pad.hit(1)) return pause(false); return navigate($('pause'), false, now); }
   if (open('end')) return navigate($('end'), false, now);
   if (open('lobby')) return navigate($('lobby'), false, now);
-  if (open('menu')) { if (pad.hit(4) || pad.hit(5)) { tab = tab === 'Skills' ? 'Gear' : 'Skills'; menu(); } if (pad.hit(9)) return $('solo').click(); return navigate($('menu'), false, now); }
+  if (open('menu')) { if (pad.hit(4) || pad.hit(5)) { tab = TABS[(TABS.indexOf(tab) + (pad.hit(5) ? 1 : TABS.length - 1)) % TABS.length]; menu(); } if (pad.hit(9)) return $('solo').click(); return navigate($('menu'), false, now); }
   if (!playing()) return; if (pad.hit(9)) return pause(true); if (pad.hit(3)) return toggleBag(); if (open('bag')) { if (pad.hit(1)) return toggleBag(false); navigate($('bag'), true, now); } else if (pad.hit(12)) game.quickWear();
 }
 

@@ -21,7 +21,7 @@ h1{font:400 clamp(60px,9vw,92px)/.85 "Jacquard 24",serif;margin:0 0 6px}
 .cls button small{font-size:17px;opacity:.75}
 .cls button[aria-pressed=true]{background:var(--ink);color:var(--wax)}
 .cls canvas{image-rendering:pixelated;width:56px;height:64px}
-h3{font-size:21px;font-weight:600;margin:14px 0 6px}.tabs{display:flex;gap:6px;margin:14px 0 8px}
+h3{font-size:21px;font-weight:600;margin:14px 0 6px}.ctl{width:100%;border-collapse:collapse;font-size:20px}.ctl th{text-align:left;font-weight:400;color:#a32616;padding:2px 8px 6px 0}.ctl td{padding:6px 8px 6px 0;border-top:2px solid var(--wax2)}.ctl th:last-child,.ctl td:last-child{width:26%}.ctl kbd{min-width:28px}.ctlnote{font-size:19px;margin:12px 0}#pause .ctl{font-size:18px;margin-bottom:8px}#pause .ctl td{padding:3px 8px 3px 0}.tabs{display:flex;gap:6px;margin:14px 0 8px}
 .skill{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:7px 0;border-top:2px solid var(--wax2)}.skill p{margin:0}.skill b{display:block;font-weight:400;font-size:23px;color:#a32616;line-height:1.1}.pick{display:flex;gap:6px}.pick .opt{min-width:44px}
 .perks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.perks .opt{text-align:left;line-height:1.2;font-size:19px}.perks b{display:block;font-size:21px;font-weight:600}
 .slots{display:grid;grid-template-columns:repeat(auto-fill,48px);gap:6px}.it{width:48px;height:48px;border:2px solid var(--ink);background:#3a2630;padding:0;display:grid;place-items:center;color:#a8909a;font-size:14px}.it canvas{image-rendering:pixelated;width:33px;height:33px}.it.r2{border-color:#3f8fc4}.it.r3{border-color:#e09a2a;background:#5a3a22}
@@ -75,12 +75,13 @@ body.pad{cursor:none}body.pad .it:focus,body.pad button:focus,body.pad input:foc
  <h1>Wickfall</h1>
  <p class="lead">Loot the dungeon, outfight everyone else in it, and climb out through a lit flue before the dark closes. Or take a well down to the Tallow Deep for better loot. Die and you lose what you carried.</p>
  <div class="cls" id="cls"></div>
- <div class="tabs"><button class="opt" id="tSkills">Skills</button><button class="opt" id="tGear">Gear and stash</button></div>
+ <div class="tabs"><button class="opt" id="tSkills">Skills</button><button class="opt" id="tGear">Gear and stash</button><button class="opt" id="tControls">Controls</button></div>
  <div id="pSkills"><div class="kit" id="kit"></div><h3>Passives, pick two</h3><div class="perks" id="perks"></div></div>
  <div id="pGear" hidden><div id="haulbox" hidden><h3>Brought out of the dungeon</h3><div class="slots" id="haul"></div><div class="row" id="haulacts"></div></div>
  <div class="body"><div><h3 id="gname"></h3><div class="slots" id="worn"></div></div><div class="sheet" id="stats"></div></div><div class="tip" id="tip"></div><div class="row acts" id="acts"></div>
  <h3>Stash <span id="stn"></span></h3><div class="slots" id="stash"></div><div class="row" id="space"></div>
  <h3>Peddler <small>new stock after every raid</small></h3><div id="shop"></div><p class="keys">Melt gear you do not need for scrap, then spend scrap to improve a piece to the next rarity. Gold and scrap are shared. Gear, stash and passives belong to each class.</p></div>
+ <div id="pControls" hidden><table class="ctl"><thead><tr><th>Action</th><th>Keyboard</th><th>Xbox</th></tr></thead><tbody><tr><td>Move</td><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td><kbd>Left stick</kbd></td></tr><tr><td>Aim</td><td><kbd>Mouse</kbd></td><td><kbd>Right stick</kbd></td></tr><tr><td>Attack</td><td><kbd>Left click</kbd></td><td><kbd>RT</kbd></td></tr><tr><td>First skill</td><td><kbd>Q</kbd> or <kbd>Right click</kbd></td><td><kbd>LB</kbd></td></tr><tr><td>Second skill</td><td><kbd>E</kbd> or <kbd>Space</kbd></td><td><kbd>RB</kbd></td></tr><tr><td>Slow down, show hitbox</td><td>Hold <kbd>Shift</kbd></td><td>Hold <kbd>LT</kbd></td></tr><tr><td>Drink</td><td><kbd>F</kbd></td><td><kbd>X</kbd></td></tr><tr><td>Wear what you just found</td><td><kbd>R</kbd></td><td><kbd>D-pad up</kbd></td></tr><tr><td>Bag</td><td><kbd>Tab</kbd></td><td><kbd>Y</kbd></td></tr><tr><td>Pause</td><td><kbd>Esc</kbd></td><td><kbd>Menu</kbd></td></tr><tr><td>Mute</td><td><kbd>M</kbd></td><td></td></tr></tbody></table><p class="ctlnote">Stand on chests, flues and wells to use them. Press any controller button to switch to it. In menus, use the stick with <kbd>A</kbd> and <kbd>B</kbd>.</p></div>
  <div class="foot"><button class="go" id="solo">Enter the dungeon</button><div id="wallet"></div><label><input type="checkbox" id="trio"> Bring two bot squadmates</label><span id="bank"></span></div>
  <div id="net" hidden>
   <div class="row"><label>Name <input type="text" id="name" maxlength="14"></label></div>
@@ -88,12 +89,10 @@ body.pad{cursor:none}body.pad .it:focus,body.pad button:focus,body.pad input:foc
   <div class="row"><button class="go alt" id="online">Play online</button><span id="neterr"></span></div>
   <p class="keys">Same room name puts you in the same raid. Same squad name puts you on the same side, up to three.</p>
  </div>
- <p class="keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> move, mouse to aim and shoot, <kbd>Q</kbd> or right click and <kbd>E</kbd> or space for abilities, <kbd>F</kbd> drink, <kbd>R</kbd> wear what you just found, <kbd>Tab</kbd> bag, <kbd>Esc</kbd> pause, hold <kbd>Shift</kbd> to slow down and see your hitbox, <kbd>M</kbd> mute. Stand on chests, flues and wells to use them.</p>
- <p class="keys">Xbox controller: left stick moves, right stick aims, <kbd>RT</kbd> attack, <kbd>LB</kbd> and <kbd>RB</kbd> skills, <kbd>LT</kbd> slow down, <kbd>X</kbd> drink, <kbd>Y</kbd> bag, D-pad up to wear what you just found, <kbd>Menu</kbd> pause. Press any button to switch to it. Menus work with the stick, <kbd>A</kbd> and <kbd>B</kbd>.</p>
 </section></main>
 <aside id="offer" hidden></aside>
 <aside id="bag" hidden><h3>Worn</h3><div class="slots" id="bworn"></div><h3>Bag <span id="bn"></span></h3><div class="slots" id="bbag"></div><div class="sheet" id="bstats"></div><div class="tip" id="btip"></div></aside>
-<div id="pause" hidden><div class="card"><h2>Paused</h2><p>Leaving now counts as dying: you lose everything you carry.</p><div class="row"><button class="go" id="resume">Resume</button><button class="opt" id="quit">Abandon raid</button></div></div></div>
+<div id="pause" hidden><div class="card"><h2>Paused</h2><p>Leaving now counts as dying: you lose everything you carry.</p><div id="pausekeys"></div><div class="row"><button class="go" id="resume">Resume</button><button class="opt" id="quit">Abandon raid</button></div></div></div>
 <div id="lobby" hidden><div class="card"><h2>Gathering</h2><p id="lobt"></p><ul id="loblist"></ul><div class="row"><button class="go" id="lobgo">Start now</button><button class="opt" id="lobout">Leave</button></div></div></div>
 <div id="end" hidden><div class="card"><h2 id="endh"></h2><p id="endp"></p><ul id="endl"></ul><div class="row"><button class="go" id="again">Go again</button><button class="opt" id="back">Change class</button></div></div></div>
 <script type="module" src="./client.js"></script>
