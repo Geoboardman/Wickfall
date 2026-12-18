@@ -193,7 +193,7 @@ export class Room {
   }
   // May this player take this item? Bots on a person's squad leave anything that person could use.
   wants(p, i) {
-    if (i.own && i.own !== p.id) return false; if (!p.bot || i.own === p.id) return true;
+    if (i.own && i.own !== p.id) return false; if (p.bot && p.person && i.k === 'gear' && p.bag.length >= BAG) return false; if (!p.bot || i.own === p.id) return true;
     const you = [...this.players.values()].find(q => q.alive && !q.bot && q.team === p.team); if (!you) return true;
     if (i.k === 'draught') return p.dr < 1; if (i.k === 'gold') return true; if (i.sealed) return false;
     return compare(p.cls, p.gear, i).verdict === 'up' && (i.from === you.id || !this.suits(you, i));
@@ -332,12 +332,12 @@ export class Room {
       if (i.k === 'draught') { if (p.dr >= 4) continue; p.dr++; p.out.e.push(['get', 'Draught', 0]); }
       if (i.k === 'gold') { const all = p.sq > 1 ? this.sharers(p, p.x, p.y) : [p]; for (const q of all) this.pay(q, i.v / all.length); }
       if (i.k === 'gear') {
-        if (p.bot && !p.gift && i.own === p.id && !i.sealed && p.bag.length < BAG) { // would a squadmate get more from this?
+        if (p.bot && !p.person && !p.gift && i.own === p.id && !i.sealed && p.bag.length < BAG) { // would a squadmate get more from this?
           const you = [...this.players.values()].find(q => q.alive && !q.bot && q.team === p.team); if (you && this.suits(you, i)) { const { id, x, y, k, own, from, ...it } = i; p.bag.push(it); p.gift = { it, to: you.id }; this.items.delete(i.id); continue; }
         }
         const { id: _, x: _x, y: _y, k: _k, own: _o, from: _f, ...it } = i, use = fits(i, p.cls), old = p.gear[i.slot];
-        if (use && (!old || (p.bot && i.tier > old.tier))) { p.gear[i.slot] = it; this.refit(p); p.out.e.push(['get', it, i.tier, 1]); }
-        else if (p.bot && !(it.sealed && p.bag.length < BAG)) p.gold += worth(it) >> 1;
+        if (use && (!old || (p.bot && !p.person && i.tier > old.tier))) { p.gear[i.slot] = it; this.refit(p); p.out.e.push(['get', it, i.tier, 1]); }
+        else if (p.bot && !p.person && !(it.sealed && p.bag.length < BAG)) p.gold += worth(it) >> 1;
         else if (p.bag.length < BAG) { p.bag.push(it); p.out.e.push(['get', veil(it), i.tier]); }
         else { if (this.k - (p.full || 0) > 60) { p.full = this.k; p.out.e.push(['get', 'Bag full. Press Tab to make room', 0]); } continue; }
       }
@@ -493,6 +493,9 @@ this.spoils(p, ch.x, ch.y + 8, 13, this.rnd(8, 16) * (1 + ch.depth), (q, cut) =>
   }
 
   // A player whose connection dropped is played by a bot for the rest of the raid.
+  roomOf(id) { return this.players.has(id) ? this : this.deep?.roomOf(id); }
+  // The person is back: they take over from the bot. A moment of safety, because shots already in the air are not on their screen
+  reclaim(id) { const w = this.roomOf(id), p = w?.players.get(id); if (!p) return null; Object.assign(p, { bot: false, wire: true, q: [], ack: 0, pb: 0, known: new Set(), out: { b: [], d: [], e: [] } }); if (this.k - (p.backAt ?? -9999) > T(30)) p.safe = Math.max(p.safe, T(2)); p.backAt = this.k; return w.hello(id); }
   abandon(id) { const p = this.find(id); if (p) { p.bot = true; p.wire = false; } }
   watch(id) { const p = this.find(id); if (p) p.wire = true; return p; }
 

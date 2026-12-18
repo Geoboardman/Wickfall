@@ -1,6 +1,6 @@
 // node tools/test.js  -> rules that must never break
 import assert from 'node:assert/strict'; import { Room } from '../shared/sim.js'; import { CLASSES, CLASS_IDS, BTN, BAG, TICK, TILE, PERKS, WEAPONS, GUTTER, SQUAD, HEAR, weaponsFor, makeGear, fits, lines, statsOf, compare, CAPS, SEAL, SLOTS, worth, totals } from '../shared/config.js'; import { los, field, makeMap } from '../shared/map.js';
-import { loadProfile, act, buySpace, enter, settle, cap } from '../shared/stash.js';
+import { loadProfile, act, apply, price, makeStock, publicProfile, buySpace, enter, settle, cap } from '../shared/stash.js';
 const I = (o = {}) => ({ s: ++I.n, mx: 0, my: 0, a: 0, b: 0, ...o }); I.n = 0;
 const solo = (cls, o = {}) => { const r = new Room({ seed: o.seed || 5, seats: [{ name: 'me', cls, team: 1, ...o }, { name: 'foe', cls: 'warden', team: 2 }] }); const [p, f] = [...r.players.values()]; r.mobs.clear(); p.safe = f.safe = 0; return { r, p, f, go(n, i) { while (n--) { r.input(p.id, I(i)); r.tick(); } } }; };
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok  ' + name); };
@@ -120,5 +120,15 @@ t('stash: each class keeps its own, and an old save carries over', () => {
   P.scrap = 5; assert(act(P, 'piper', 'stash', 0, 'improve')); assert.equal(P.chars.piper.stash[0].tier, 2); assert(P.chars.piper.stash[0].mod); assert.equal(P.scrap, 0);
   const g = enter(P, 'piper'); assert.equal(P.chars.piper.worn[0], null); settle(P, 'piper', { out: true, gold: 9, value: 9, worn: g, bagged: [it(2, 2)] }); assert.equal(P.chars.piper.worn[0].tier, 3); assert.equal(P.chars.piper.haul.length, 1);
   enter(P, 'piper'); act(P, 'cinder', 'stash', 0, 'sell'); P.chars.cinder.stash = [{ slot: 0, tier: 1, mod: '', w: 'rattle' }]; assert.equal(act(P, 'cinder', 'stash', 0, 'wear'), false); const was = P.chars.piper.stash.length; P.chars.piper.ups = 4; assert(act(P, 'cinder', 'stash', 0, 'send')); assert.equal(P.chars.piper.stash.length, was + 1); const back = loadProfile(JSON.parse(JSON.stringify(P)), 'piper'); assert.equal(back.chars.piper.worn[0].tier, 3);
+});
+t('menu requests: rules hold even for made-up requests', () => {
+  const P = loadProfile(null, 'piper'); P.gold = 1000; P.shop = makeStock('piper'); const cost = price(P.shop[0]), o = x => ({ cls: 'piper', ...x }); assert(fits(P.shop[0], 'piper')); assert(apply(P, o({ do: 'buy', i: 0 }))); assert.equal(P.gold, 1000 - cost); assert.equal(P.shop.length, 2);
+  assert(apply(P, o({ do: 'key', k: 'x', i: 0 }))); assert.deepEqual(P.load.piper, ['x', 'e']); assert(apply(P, o({ do: 'key', k: 'x', i: 1 }))); assert.deepEqual(P.load.piper, ['e', 'x']); assert(apply(P, o({ do: 'perk', k: 'lownote' }))); assert.equal(P.chars.piper.perks.length, 2);
+  const before = JSON.stringify(P); for (const bad of [null, 5, {}, { cls: '__proto__', do: 'space' }, o({ do: 'act', from: 'perks', i: 0, what: 'sell' }), o({ do: 'act', from: '__proto__', i: 0, what: 'sell' }), o({ do: 'act', from: 'stash', i: -1, what: 'sell' }), o({ do: 'act', from: 'stash', i: 'length', what: 'sell' }), o({ do: 'buy', i: 9 }), o({ do: 'perk', k: 'marrow2' }), o({ do: 'perk', k: 'constructor' }), o({ do: 'key', k: 'z', i: 0 }), o({ do: 'key', k: 'q', i: 5 }), o({ do: 'all', what: 'wear' }), o({ do: 'gold' })]) assert(!apply(P, bad), JSON.stringify(bad)); assert.equal(JSON.stringify(P), before);
+  P.chars.piper.haul = [{ slot: 0, tier: 3, mod: 'heavy', w: 'rattle', q: .9, mq: .9, sealed: 1 }]; assert(!JSON.stringify(publicProfile(P).chars.piper.haul).includes('rattle')); assert.equal(P.chars.piper.haul[0].w, 'rattle'); P.gold = 0; assert(!apply(P, o({ do: 'space' }))); assert(!apply(P, o({ do: 'buy', i: 0 })));
+});
+t('dropping out and coming back: a bot plays on, then you take over with everything', () => {
+  const { r, p, q, f, go } = trio(); p.person = true; p.gold = 12; p.gear[1] = { slot: 1, tier: 1, mod: '', q: .5 }; r.abandon(p.id); assert(p.bot); for (let i = 0; i < 30; i++) r.tick(); r.drop(p.x, p.y, { k: 'gear', slot: 1, tier: 3, mod: '', q: 1 }); r.tick(); assert.equal(p.gear[1].tier, 1, 'the bot never swaps your gear'); if (p.bag.length) assert.equal(p.bag[0].tier, 3);
+  const h = r.reclaim(p.id); assert.equal(h.t, 'go'); assert(!p.bot && p.wire && p.ack === 0); const x = p.x; let m = 0; for (const d of [1, -1]) { for (let i = 1; i < 12; i++) { r.input(p.id, { s: i, mx: d, my: 0, a: 0, b: 0 }); r.tick(); } m += Math.abs(p.x - x); } assert(m > 5); assert(r.snapshot(p.id).me.gold >= 12); r.descend(p); r.abandon(p.id); assert.equal(r.reclaim(p.id).floor, 2); assert(r.roomOf(p.id) === r.deep);
 });
 console.log(n + ' checks passed');

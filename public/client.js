@@ -1,5 +1,5 @@
 import { TICK, DT, TILE, MAP, RAID, SQUAD, HEAR, MOBS, FLOORS, rulesFor, BTN, CLASSES, CLASS_IDS, SLOTS, TIERS, TIER_GOLD, PERKS, MODS, BAG, itemName, itemText, worth, WEAPONS, fits, fireOf, makeGear, lines, compare, totals, statsOf, starred, STAR, SEAL } from '/shared/config.js';
-import { loadProfile, act, buySpace, clearHaul, enter, settle, cap, nextCost, SCRAP, IMPROVE, STASH } from '/shared/stash.js';
+import { loadProfile, apply, enter, settle, makeStock, price, cap, nextCost, SCRAP, IMPROVE, STASH } from '/shared/stash.js';
 import { makeMap, movePlayer, stepBullet, solid, los } from '/shared/map.js';
 import { Room } from '/shared/sim.js';
 import { sprite, footColor, orb, BULLET, digits, bakeMap, cv, icon, drawShot } from './art.js';
@@ -24,13 +24,13 @@ class LocalLink {
   cmd(m) { this.room.command(this.id, m); }
   close() { }
 }
-class NetLink {
-  constructor(ws) { this.ws = ws; this.local = false; }
-  start(g) { this.ws.onmessage = e => g.receive(JSON.parse(e.data)); this.ws.onclose = () => g.lost?.(); }
-  send(inp) { if (inp && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'i', ...inp })); }
+class NetLink { // the connection itself belongs to `net`, which outlives any one raid
+  constructor() { this.local = false; }
+  start() { }
+  send(inp) { if (inp) net.send({ t: 'i', ...inp }); }
   after() { }
-  cmd(m) { this.ws.send(JSON.stringify({ t: 'c', ...m })); }
-  close() { this.ws.onclose = null; this.ws.close(); }
+  cmd(m) { net.send({ t: 'c', ...m }); }
+  close() { }
 }
 
 // ---------------------------------------------------------------- game
@@ -239,10 +239,39 @@ class Game {
 
 // ---------------------------------------------------------------- menu
 const BOT_NAMES = ['Osric', 'Maud', 'Tibb', 'Hesper', 'Corvin', 'Wren', 'Aldous', 'Nettle', 'Piers', 'Sable', 'Godwin', 'Ivo'];
+// ---------------------------------------------------------------- online
+// One connection for the whole visit: saves, lobby and raids. If it drops, it keeps trying and puts you back in your raid.
+const hex = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+const session = (k, make) => { try { let v = sessionStorage.getItem('wickfall.' + k); if (!v && make) sessionStorage.setItem('wickfall.' + k, v = make()); return v; } catch { return make ? (session[k] ||= make()) : null; } };
+const net = {
+  on: false, ws: null, n: 0, waits: new Map(), tries: 0, stop: false,
+  send(m) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); },
+  ask(o, after) { const n = ++this.n; if (after) this.waits.set(n, after); this.send({ t: 'op', op: o, n }); },
+  token() { let t = session('guest') || store.get('token', ''); if (!t) store.set('token', t = hex()); return t; },
+  connect() {
+    const ws = this.ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+    ws.onopen = () => this.send({ t: 'hi', token: this.token(), tab: session('tab', hex) }); ws.onmessage = e => this.hear(JSON.parse(e.data));
+    ws.onclose = () => { if (ws !== this.ws || this.stop) return; this.waits.clear(); this.tries++; const raid = game && !game.demo && !game.done; if (raid || !$('lobby').hidden) { show(raid ? 'hud lost' : 'menu lost'); } $('neterr').textContent = 'Not connected. Trying again.'; setTimeout(() => this.connect(), Math.min(4000, 400 + this.tries * 400)); };
+  },
+  hear(m) {
+    if (m.t === 's') { if (game && !game.demo) game.receive(m); return; }
+    if (m.t === 'profile') { const first = this.tries || !this.ready; this.ready = true; this.tries = 0; P = m.P; $('neterr').textContent = ''; if (!$('menu').hidden) menu(); const f = this.waits.get(m.done); this.waits.delete(m.done); f?.(); if (first && !$('lost').hidden) this.back = setTimeout(home, 600); return; } // nothing to rejoin: back to the menu
+    if (m.t === 'go') { clearTimeout(this.back); begin(new NetLink()); game.receive(m); return; }
+    if (m.t === 'missed') { clearTimeout(this.back); if (m.live && game && !game.demo) { game.done = m.res; finish(m.res); } else { show('menu'); ending(m.res); } return; }
+    if (m.t === 'lobby') { show('lobby'); $('lobt').textContent = m.in === null ? `Room "${m.code}". Anyone can start when everyone is here. Empty seats are filled with bots.` : `Starts in ${m.in}s. Empty seats are filled with bots.`; $('loblist').replaceChildren(...m.who.map(w => el('li', {}, el('span', { textContent: w[0] + (w[2] ? ` (${w[2]})` : '') + (w[3] ? ', with bots' : '') }), el('span', { textContent: CLASSES[w[1]].name })))); return; }
+    if (m.t === 'busy') { session('guest', hex); this.ws.onclose = null; this.ws.close(); return this.connect(); } // a second window plays as a separate character
+    if (m.t === 'replaced') { this.stop = true; home(); $('neterr').textContent = 'You opened Wickfall in another window. Refresh to play here.'; return; }
+    if (m.t === 'crash') { home(); $('neterr').textContent = 'That raid broke and was stopped. Your gear was returned.'; }
+  },
+  join() { wake(); mode = 'net'; sel = null; for (const k of ['name', 'room', 'squad']) store.set(k, $(k).value.trim()); if (this.ws?.readyState !== 1) return void ($('neterr').textContent = 'Not connected. Trying again.'); this.send({ t: 'join', name: $('name').value, room: $('room').value, squad: $('squad').value, cls: pick, fill: $('trio').checked }); },
+};
 const TABS = ['Skills', 'Gear', 'Controls'];
 let pick = store.get('cls', 'cinder'), mode = 'solo', tab = 'Skills', sel = null; if (!Object.hasOwn(CLASSES, pick)) pick = 'cinder';
-const P = loadProfile(store.get('profile', null), pick), me = () => P.chars[pick];
-const save = () => store.set('profile', P), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
+let P = loadProfile(store.get('profile', null), pick); const me = () => P.chars[pick];
+const save = () => { if (!net.on) store.set('profile', P); };
+// Ask for a change. Solo it happens here; online the server does it and answers with the new save
+function op(o, after) { o = { cls: pick, ...o }; if (net.on) return net.ask(o, after); if (apply(P, o)) { save(); menu(); after?.(); } }
+const el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; };
 const copy = c => { const d = cv(c.width, c.height); d.getContext('2d').drawImage(c, 0, 0); return d; }, loadout = id => P.load[id] || ['q', 'e'];
 function portrait(id) { const c = cv(14, 16), g = c.getContext('2d'); g.drawImage(sprite(id), 0, 0); g.fillStyle = footColor[id]; g.fillRect(3, 13, 3, 3); g.fillRect(8, 13, 3, 3); return c; }
 const ARROW = { up: '▲', down: '▼', mix: '◆', same: '=', other: '', sealed: '' }, VERDICT = { up: 'Better than what you wear', down: 'Worse than what you wear', mix: 'A trade-off', same: 'Same as what you wear', other: '', sealed: '' };
@@ -268,8 +297,7 @@ function cell(it, label, tip, click, alt) {
   const b = el('button', { className: 'it r' + (it ? it.tier : 0) + (it && !it.sealed && !fits(it, pick) ? ' off' : '') + (it?.sealed ? ' sealed' : '') + (it && starred(it) ? ' star' : ''), onclick: it ? click : null, oncontextmenu: e => { e.preventDefault(); if (it) alt?.(); } }, it ? copy(icon(it.slot, it.tier, it.w, it.sealed)) : label);
   b.setAttribute('aria-label', it ? `${itemName(it)}, ${itemText(it)}` : label || 'Empty'); const say = () => { if (!it) return; if (tip === 'none') return sheet('stats', pick, me().worn, it); $(tip).replaceChildren(...card(it, game.last.me.gear, game.self.cls, false, true)); sheet('bstats', game.self.cls, game.last.me.gear, it); }; b.onpointerenter = say; b.onfocus = say; b.onpointerleave = () => tip === 'none' ? restat() : sheet('bstats', game.self.cls, game.last.me.gear); return b;
 }
-const roll = (slot, cls = pick) => makeGear(Math.random, Math.random() < .25 ? 2 : 1, cls, slot), stock = () => { let w; do w = roll(0); while (!fits(w, pick)); return [w, roll(), roll(1 + (Math.random() * 3 | 0))]; }, price = i => Math.round(worth(i) * 1.8);
-if (!P.shop.length) P.shop = stock();
+if (!P.shop.length) P.shop = makeStock(pick);
 // ---- skills tab: every row plays its skill for real, with your weapon and your passives
 let stages = [];
 const actor = { weapon: Game.prototype.weapon, bar: Game.prototype.bar }, act1 = (...a) => Game.prototype.hero.apply(actor, a);
@@ -279,9 +307,9 @@ function skillTab(c, L) {
   $('who').replaceChildren(el('p', { textContent: c.blurb }), el('div', { className: 'pills' }, el('span', { textContent: `${T.Health} health` }), el('span', { textContent: `${T.Speed} speed` })));
   const row = (k, name, text, side, on) => el('div', { className: 'skill' + (on ? ' on' : '') }, stage(k), el('div', { className: 'what' }, el('b', { textContent: name }), el('p', { textContent: text })), side);
   $('kit').replaceChildren(row('fire', gun?.w ? WEAPONS[gun.w].name : c.fire.name, gun?.w ? WEAPONS[gun.w].text : 'Unarmed attack. Wear a weapon to change it', el('div', { className: 'side' }, el('small', { textContent: 'Attack' })), true),
-    ...['q', 'e', 'x'].map(k => row(k, c[k].name, c[k].text, el('div', { className: 'side' }, el('small', { textContent: `${Math.round(c[k].cd * cool * 10) / 10}s wait` }), el('div', { className: 'pick' }, ...['Q', 'E'].map((key, i) => { const b = el('button', { className: 'key', textContent: key, onclick: () => { const n = [...L]; if (n[1 - i] === k) n[1 - i] = n[i]; n[i] = k; P.load[pick] = n; play('gear', .35); save(); menu(); } }); b.setAttribute('aria-pressed', L[i] === k); b.setAttribute('aria-label', `Put ${c[k].name} on ${key}`); return b; }))), L.includes(k))));
+    ...['q', 'e', 'x'].map(k => row(k, c[k].name, c[k].text, el('div', { className: 'side' }, el('small', { textContent: `${Math.round(c[k].cd * cool * 10) / 10}s wait` }), el('div', { className: 'pick' }, ...['Q', 'E'].map((key, i) => { const b = el('button', { className: 'key', textContent: key, onclick: () => op({ do: 'key', k, i }, () => play('gear', .35)) }); b.setAttribute('aria-pressed', L[i] === k); b.setAttribute('aria-label', `Put ${c[k].name} on ${key}`); return b; }))), L.includes(k))));
   $('pn').textContent = `${C.perks.length} of 2 chosen`;
-  $('perks').replaceChildren(...Object.entries(PERKS[pick]).map(([k, p]) => { const b = el('button', { className: 'perk', onclick: () => { C.perks = C.perks.includes(k) ? C.perks.filter(q => q !== k) : [...C.perks, k].slice(-2); play('gear', .35); save(); menu(); } }, el('i', {}), el('span', {}, el('b', { textContent: p.name }), p.text)); b.setAttribute('aria-pressed', C.perks.includes(k)); return b; }));
+  $('perks').replaceChildren(...Object.entries(PERKS[pick]).map(([k, p]) => { const b = el('button', { className: 'perk', onclick: () => op({ do: 'perk', k }, () => play('gear', .35)) }, el('i', {}), el('span', {}, el('b', { textContent: p.name }), p.text)); b.setAttribute('aria-pressed', C.perks.includes(k)); return b; }));
 }
 function menu() {
   $('cls').replaceChildren(...CLASS_IDS.map(id => { const b = el('button', { onclick: () => { pick = id; sel = null; store.set('cls', id); menu(); } }, portrait(id), el('span', { textContent: CLASSES[id].name }), el('small', { textContent: CLASSES[id].role })); b.setAttribute('aria-pressed', id === pick); return b; }));
@@ -293,8 +321,8 @@ function menu() {
 }
 const restat = () => sheet('stats', pick, me().worn, sel && me()[sel.from][sel.i]); // back to the selected piece, or to plain stats
 function gearTab() {
-  const C = me(), redo = () => { save(); menu(); }, full = C.stash.length >= cap(C), it = sel && C[sel.from][sel.i]; if (!it) sel = null;
-  const todo = (from, i, what) => { if (act(P, pick, from, i, what)) { if (what !== 'improve' && what !== 'open') sel = null; play(what === 'open' ? 'win' : what === 'sell' ? 'coin' : what === 'melt' ? 'pop' : 'gear', .4); redo(); if (what === 'open') { const t = $('tip'); t.classList.remove('reveal'); void t.offsetWidth; t.classList.add('reveal'); } } };
+  const C = me(), full = C.stash.length >= cap(C), it = sel && C[sel.from][sel.i]; if (!it) sel = null;
+  const todo = (from, i, what) => { if (what !== 'improve' && what !== 'open') sel = null; op({ do: 'act', from, i, what }, () => { play(what === 'open' ? 'win' : what === 'sell' ? 'coin' : what === 'melt' ? 'pop' : 'gear', .4); if (what === 'open') { const t = $('tip'); t.classList.remove('reveal'); void t.offsetWidth; t.classList.add('reveal'); } }); };
   const row = (id, from, n, label) => $(id).replaceChildren(...Array.from({ length: n }, (_, i) => { const b = cell(C[from][i], label?.(i) || '', 'none', () => { sel = { from, i }; gearTab(); if (pad.on) $('acts').querySelector('button:not(:disabled)')?.focus(); }, () => todo(from, i, from === 'worn' ? 'keep' : C[from][i].sealed ? 'open' : fits(C[from][i], pick) ? 'wear' : 'send')); if (sel?.from === from && sel.i === i) b.classList.add('sel'); return b; }));
   $('gname').textContent = 'Worn'; row('worn', 'worn', 4, i => SLOTS[i].name); row('stash', 'stash', Math.max(cap(C), C.stash.length)); $('stn').textContent = `${C.stash.length} of ${cap(C)}`;
   $('haulbox').hidden = !C.haul.length; row('haul', 'haul', C.haul.length);
@@ -302,11 +330,11 @@ function gearTab() {
   const btn = (t, on, f) => el('button', { className: 'opt', textContent: t, disabled: !on, onclick: f }), go = w => () => todo(sel.from, sel.i, w);
   $('acts').replaceChildren(...(it?.sealed ? [(b => { b.classList.add('seal'); return b; })(btn('Break the seal', true, go('open'))), sel.from !== 'stash' && btn('Store it sealed', !full, go('keep')), btn(`Sell unopened, +${SEAL.gold} gold`, true, go('sell'))].filter(Boolean) : it ? [sel.from !== 'worn' && fits(it, pick) && btn('Wear', true, go('wear')), !fits(it, pick) && (d => btn(`Send to ${CLASSES[WEAPONS[it.w].cls].name}${d.stash.length >= cap(d) ? ' (stash full)' : ''}`, d.stash.length < cap(d), go('send')))(P.chars[WEAPONS[it.w].cls]), sel.from !== 'stash' && btn('Put in stash', !full, go('keep')), btn(`Sell, +${worth(it)} gold`, true, go('sell')), btn(`Melt, +${SCRAP[it.tier]} scrap`, true, go('melt')), IMPROVE[it.tier] > 0 && btn(`Improve to ${TIERS[it.tier + 1]}, ${IMPROVE[it.tier]} scrap`, P.scrap >= IMPROVE[it.tier], go('improve'))].filter(Boolean) : []));
   restat();
-  const cost = nextCost(C); $('space').replaceChildren(cost === null ? el('span', { textContent: 'Stash is at full size.' }) : btn(`Add ${STASH.step} stash slots, ${cost} gold`, P.gold >= cost, () => { if (buySpace(P, pick)) { play('chest', .5); redo(); } }));
-  const all = w => () => { for (let i = C.haul.length; i--;) if (!C.haul[i].sealed) act(P, pick, 'haul', i, w); sel = null; redo(); };
-  $('haulacts').replaceChildren(btn('Stash what fits, sell the rest', true, () => { clearHaul(P, pick); sel = null; redo(); }), btn('Sell all', true, all('sell')), btn('Melt all', true, all('melt')));
+  const cost = nextCost(C); $('space').replaceChildren(cost === null ? el('span', { textContent: 'Stash is at full size.' }) : btn(`Add ${STASH.step} stash slots, ${cost} gold`, P.gold >= cost, () => op({ do: 'space' }, () => play('chest', .5))));
+  const all = w => () => { sel = null; op({ do: 'all', what: w }, () => play(w === 'sell' ? 'coin' : 'pop', .4)); };
+  $('haulacts').replaceChildren(btn('Stash what fits, sell the rest', true, () => { sel = null; op({ do: 'clear' }, () => play('gear', .4)); }), btn('Sell all', true, all('sell')), btn('Melt all', true, all('melt')));
   $('shop').replaceChildren(...(P.shop.length ? P.shop.map((it, i) => {
-    const cost = price(it), why = full ? 'Stash full' : cost > P.gold ? `${cost - P.gold} gold short` : '', buy = el('button', { className: 'opt buy', disabled: !!why, onclick: () => { P.gold -= cost; C.stash.push(it); P.shop.splice(i, 1); play('coin', .5); redo(); } }, el('span', {}, coin(0), ` ${cost}`), el('small', { textContent: why || 'Buy' })), peek = () => sheet('stats', pick, C.worn, it);
+    const cost = price(it), why = full ? 'Stash full' : cost > P.gold ? `${cost - P.gold} gold short` : '', buy = el('button', { className: 'opt buy', disabled: !!why, onclick: () => op({ do: 'buy', i }, () => play('coin', .5)) }, el('span', {}, coin(0), ` ${cost}`), el('small', { textContent: why || 'Buy' })), peek = () => sheet('stats', pick, C.worn, it);
     buy.setAttribute('aria-label', `Buy ${itemName(it)} for ${cost} gold${why ? '. ' + why : ''}`); buy.onfocus = peek;
     const pic = el('div', { className: 'it r' + it.tier + (starred(it) ? ' star' : '') + (fits(it, pick) ? '' : ' off') }, copy(icon(it.slot, it.tier, it.w))); return el('div', { className: 'ware', onpointerenter: peek, onpointerleave: restat }, pic, el('div', {}, ...card(it, C.worn, pick)), buy);
   }) : [el('p', { className: 'keys', textContent: 'Sold out. New stock after your next raid.' })]));
@@ -319,11 +347,11 @@ function bagUI(me, force) { const k = JSON.stringify([me.gear, me.bag]); if (k =
   $('bworn').replaceChildren(...me.gear.map((it, s) => cell(it, SLOTS[s].name, 'btip', go({ c: 'stow', s }), go({ c: 'shed', s })))); $('bbag').replaceChildren(...Array.from({ length: BAG }, (_, i) => cell(me.bag[i], '', 'btip', go({ c: 'equip', i }), go({ c: 'drop', i })))); $('bn').textContent = `${me.bag.length} of ${BAG}`; sheet('bstats', game.self.cls, me.gear); $('btip').textContent = pad.on ? 'D-pad to choose, A to swap, X to drop. The dungeon does not wait.' : 'Click to swap. Right click to drop. The dungeon does not wait.'; }
 function toggleBag(v = $('bag').hidden) { $('bag').hidden = !v; leavePanel(); if (!v) document.activeElement?.blur(); document.body.classList.toggle('open', v); if (v) $('offer').hidden = true; if (v && game?.last?.me) bagUI(game.last.me, true); }
 function pause(v) { if (game.link.local) game.paused = v; $('pause').hidden = !v; keys.clear(); mouse.b = 0; document.body.classList.toggle('play', !v); if (v) $('resume').focus(); else document.activeElement?.blur(); }
-$('resume').onclick = () => pause(false); $('quit').onclick = () => { P.away = null; save(); home(); };
+$('resume').onclick = () => pause(false); $('quit').onclick = () => { if (net.on) { $('pause').hidden = true; net.send({ t: 'quit' }); } else { P.away = null; save(); home(); } };
 function demo() { const s = BOT_NAMES.slice(0, 8).map((name, i) => ({ name, cls: CLASS_IDS[(i + (Math.random() * 6 | 0)) % 6], team: i + 1, bot: true })); game = new Game(new LocalLink(s, true), true); for (let i = 0; i < 240; i++) game.step(); }
-function show(what) { toggleBag(false); $('offer').hidden = true; for (const i of ['menu', 'hud', 'lobby', 'end', 'pause']) $(i).hidden = !what.includes(i); document.body.classList.toggle('play', what === 'hud'); }
+function show(what) { toggleBag(false); $('offer').hidden = true; for (const i of ['menu', 'hud', 'lobby', 'end', 'pause', 'lost']) $(i).hidden = !what.includes(i); document.body.classList.toggle('play', what === 'hud'); }
 function home() { game?.link.close(); show('menu'); menu(); if (sel) $('acts').scrollIntoView({ block: 'center' }); demo(); }
-function begin(link) { game?.link.close(); game = new Game(link, false); game.onEnd = finish; game.lost = () => { if (!game.done) { home(); $('neterr').textContent = 'Connection lost. A bot took over your character.'; } }; show('hud'); }
+function begin(link) { game?.link.close(); game = new Game(link, false); game.onEnd = finish; show('hud'); }
 function solo() {
   wake(); mode = 'solo'; sel = null; const gear = enter(P, pick); save();
   const trio = $('trio').checked, n = trio ? SQUAD.teams[3] * 3 : SQUAD.teams[1], names = [...BOT_NAMES].sort(() => Math.random() - .5), others = CLASS_IDS.filter(c => c !== pick).sort(() => Math.random() - .5);
@@ -331,28 +359,21 @@ function solo() {
   begin(new LocalLink(seats));
 }
 function finish(r) {
-  if (mode === 'solo') { settle(P, pick, r); P.shop = stock(); save(); }
-  play(r.out ? 'win' : 'lose', .7); setTimeout(() => {
-    if (!game?.done) return; $('bag').hidden || toggleBag(false); show('hud end'); $('endh').textContent = r.out ? 'You got out' : 'Snuffed out'; $('endp').textContent = r.out ? `You climbed out${r.floor === 2 ? ' of the Tallow Deep' : ''} with ${r.value} gold of loot${r.loot.length ? `, ${r.loot.length} pieces of gear included` : ''}.` : `${r.by} got you${r.floor === 2 ? ' in the Tallow Deep' : ''}. You left ${r.lost} gold and ${r.lostItems} pieces of gear on the floor.`;
-    $('endl').replaceChildren(...[['Rivals snuffed', r.kills], ['Damage to rivals', r.dealt], ['Time in the dungeon', `${r.time / 60 | 0}:${String(r.time % 60).padStart(2, '0')}`], ['Gold in the bank', P.gold]].map(([a, b]) => el('li', {}, el('span', { textContent: a }), el('span', { textContent: b })))); const haul = mode === 'solo' && me().haul.length; $('back').textContent = haul ? `Sort ${haul} new piece${haul > 1 ? 's' : ''}` : 'Change class'; const shut = haul ? me().haul.findIndex(i => i.sealed) : -1; if (haul) { tab = 'Gear'; sel = { from: 'haul', i: Math.max(0, shut) }; } if (shut >= 0) $('back').textContent = 'Open your sealed relic'; $(haul ? 'back' : 'again').focus();
-  }, 1100);
+  if (mode === 'solo') { settle(P, pick, r); P.shop = makeStock(pick); save(); }
+  play(r.out ? 'win' : 'lose', .7); setTimeout(() => { if (game?.done) ending(r); }, 1100);
 }
-let ws = null;
-function goOnline() {
-  wake(); $('neterr').textContent = ''; mode = 'net'; let token = store.get('token', ''); if (!token) { token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); store.set('token', token); }
-  for (const k of ['name', 'room', 'squad']) store.set(k, $(k).value.trim());
-  const fail = () => { home(); $('neterr').textContent = 'Could not reach the server.'; };
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'); ws.onerror = fail;
-  ws.onopen = () => ws.send(JSON.stringify({ t: 'join', token, name: $('name').value.trim(), room: $('room').value.trim(), squad: $('squad').value.trim(), cls: pick, sk: loadout(pick), perks: me().perks }));
-  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'lobby') { show('lobby'); $('lobt').textContent = `Starts in ${m.in}s. Empty seats are filled with bots.`; $('loblist').replaceChildren(...m.who.map(w => el('li', {}, el('span', { textContent: w[0] + (w[2] ? ` (${w[2]})` : '') }), el('span', { textContent: CLASSES[w[1]].name })))); } if (m.t === 'go') { const l = new NetLink(ws); begin(l); const on = ws.onmessage; ws.onmessage = e => { const q = JSON.parse(e.data); if (q.t === 'bank') return; on(e); }; game.receive(m); } };
-  ws.onclose = () => { if (!$('lobby').hidden) fail(); };
+function ending(r) {
+    $('bag').hidden || toggleBag(false); show('hud end'); $('endh').textContent = r.out ? 'You got out' : 'Snuffed out'; $('endp').textContent = r.out ? `You climbed out${r.floor === 2 ? ' of the Tallow Deep' : ''} with ${r.value} gold of loot${r.loot.length ? `, ${r.loot.length} pieces of gear included` : ''}.` : `${r.by} got you${r.floor === 2 ? ' in the Tallow Deep' : ''}. You left ${r.lost} gold and ${r.lostItems} pieces of gear on the floor.`;
+    $('endl').replaceChildren(...[['Rivals snuffed', r.kills], ['Damage to rivals', r.dealt], ['Time in the dungeon', `${r.time / 60 | 0}:${String(r.time % 60).padStart(2, '0')}`], ['Gold in the bank', P.gold]].map(([a, b]) => el('li', {}, el('span', { textContent: a }), el('span', { textContent: b })))); const haul = me().haul.length; $('back').textContent = haul ? `Sort ${haul} new piece${haul > 1 ? 's' : ''}` : 'Change class'; const shut = haul ? me().haul.findIndex(i => i.sealed) : -1; if (haul) { tab = 'Gear'; sel = { from: 'haul', i: Math.max(0, shut) }; } if (shut >= 0) $('back').textContent = 'Open your sealed relic'; $(haul ? 'back' : 'again').focus();
 }
-$('solo').onclick = solo; $('online').onclick = goOnline; $('lobgo').onclick = () => ws.send('{"t":"start"}'); $('lobout').onclick = () => { ws.onclose = null; ws.close(); home(); };
-$('again').onclick = () => { if (mode === 'solo') solo(); else { game.link.close(); goOnline(); } }; $('back').onclick = home;
-if (new URLSearchParams(location.search).has('online')) fetch('/api/hello').then(r => r.json()).then(() => { $('net').hidden = false; for (const k of ['name', 'room', 'squad']) $(k).value = store.get(k, ''); const q = new URLSearchParams(location.search).get('room'); if (q) $('room').value = q; }).catch(() => { });
+const play1 = () => net.on ? net.join() : solo();
+$('solo').onclick = play1; $('lobgo').onclick = () => net.send({ t: 'start' }); $('lobout').onclick = () => { net.send({ t: 'leave' }); home(); }; $('again').onclick = play1; $('back').onclick = home;
+if (!globalThis.WICK_SOLO && !new URLSearchParams(location.search).has('solo')) fetch('/api/hello').then(r => r.ok && r.json()).then(r => {
+  if (!r?.ok) return; net.on = true; $('net').hidden = false; for (const k of ['name', 'room', 'squad']) $(k).value = store.get(k, ''); const q = new URLSearchParams(location.search).get('room'); if (q) $('room').value = q; net.connect();
+}).catch(() => { });
 
 // ---------------------------------------------------------------- input
-const playing = () => game && !game.demo && $('end').hidden && $('lobby').hidden && $('pause').hidden;
+const playing = () => game && !game.demo && $('end').hidden && $('lobby').hidden && $('pause').hidden && $('lost').hidden;
 addEventListener('keydown', e => { if (e.code === 'Escape' && !$('pause').hidden) return pause(false); if (!playing() || !game) return; if (e.code === 'Tab' || e.code === 'KeyI') { e.preventDefault(); if (!e.repeat) toggleBag(); return; } if (e.code === 'KeyR' && !e.repeat) game.quickWear(); if (e.code === 'KeyM' && !e.repeat) setMute(!muted()); if (e.code === 'Escape') return $('bag').hidden ? pause(true) : toggleBag(false); useKeys(); keys.add(e.code); if (/Space|Arrow|Tab/.test(e.code)) e.preventDefault(); }); addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => { keys.clear(); mouse.b = 0; });
 const at = e => { mouse.x = e.clientX / SC; mouse.y = e.clientY / SC; };
 view.addEventListener('pointerdown', e => { if (!playing()) return; e.preventDefault(); useKeys(); at(e); mouse.b = e.buttons; });

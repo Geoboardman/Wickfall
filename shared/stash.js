@@ -1,5 +1,5 @@
 // What you own between raids. Plain data in, plain data out, so a server can run the same rules later.
-import { CLASS_IDS, MODS, PERKS, WEAPONS, weaponsFor, fits, worth } from './config.js';
+import { CLASS_IDS, MODS, PERKS, WEAPONS, weaponsFor, fits, worth, makeGear } from './config.js';
 export const STASH = { base: 12, step: 6, costs: [80, 180, 350, 600] };   // each upgrade adds a row of 6
 export const SCRAP = [0, 1, 3, 8];                                        // from melting, by tier
 export const IMPROVE = [0, 5, 14, 0];                                     // scrap to raise a piece one tier. The rolls keep their quality, so a great Tempered becomes a great Fine
@@ -42,3 +42,22 @@ export function buySpace(P, id) { const c = P.chars[id], n = nextCost(c); if (n 
 export function clearHaul(P, id) { const c = P.chars[id]; let sold = 0; for (const it of c.haul.sort((a, b) => b.tier - a.tier)) { const d = it.sealed || fits(it, id) ? c : P.chars[WEAPONS[it.w].cls], to = d.stash.length < cap(d) ? d : c; if (to.stash.length < cap(to)) { to.stash.push(it); continue; } P.gold += worth(it); sold++; } c.haul = []; return sold; }
 export function enter(P, id) { clearHaul(P, id); const c = P.chars[id], gear = c.worn; P.raids++; P.away = { cls: id, gear }; c.worn = EMPTY(); return gear; }
 export function settle(P, id, r) { P.away = null; P.gold += r.gold; if (!r.out) return; const c = P.chars[id]; P.out++; if (r.floor === 2) P.deep = (P.deep || 0) + 1; P.best = Math.max(P.best, r.value); c.worn = r.worn; c.haul.push(...r.bagged); }
+
+export const price = it => Math.round(worth(it) * 1.8);
+// The peddler always has one weapon for the class you last played
+export function makeStock(cls) { const R = Math.random, roll = slot => makeGear(R, R() < .25 ? 2 : 1, cls, slot); let w; do w = roll(0); while (!fits(w, cls)); return [w, roll(), roll(1 + (R() * 3 | 0))]; }
+
+// Every change the menu can make goes through here, in solo play and on the server. Returns true if anything changed.
+export function apply(P, op) {
+  if (!op || typeof op !== 'object' || !CLASS_IDS.includes(op.cls)) return false; const id = op.cls, c = P.chars[id], i = op.i;
+  if (op.do === 'act') return ['worn', 'stash', 'haul'].includes(op.from) && Number.isInteger(i) && i >= 0 && act(P, id, op.from, i, op.what);
+  if (op.do === 'space') return buySpace(P, id);
+  if (op.do === 'clear') { if (!c.haul.length) return false; clearHaul(P, id); return true; }
+  if (op.do === 'all') { if (op.what !== 'sell' && op.what !== 'melt') return false; let n = 0; for (let k = c.haul.length; k--;) if (!c.haul[k].sealed && act(P, id, 'haul', k, op.what)) n++; return n > 0; }
+  if (op.do === 'buy') { const it = Number.isInteger(i) && P.shop[i]; if (!it || price(it) > P.gold || c.stash.length >= cap(c)) return false; P.gold -= price(it); c.stash.push(it); P.shop.splice(i, 1); return true; }
+  if (op.do === 'perk') { if (!Object.hasOwn(PERKS[id], op.k)) return false; c.perks = c.perks.includes(op.k) ? c.perks.filter(q => q !== op.k) : [...c.perks, op.k].slice(-2); return true; }
+  if (op.do === 'key') { if (!['q', 'e', 'x'].includes(op.k) || (i !== 0 && i !== 1)) return false; const n = [...(P.load[id] || ['q', 'e'])]; if (n[1 - i] === op.k) n[1 - i] = n[i]; n[i] = op.k; P.load[id] = n; return true; }
+  return false;
+}
+// What a player's own browser is told. Sealed pieces stay secret until opened
+export function publicProfile(P) { const veil = i => i?.sealed ? { slot: i.slot, tier: i.tier, sealed: 1 } : i, chars = {}; for (const id in P.chars) { const c = P.chars[id]; chars[id] = { ...c, stash: c.stash.map(veil), haul: c.haul.map(veil) }; } return { ...P, chars, away: null }; }

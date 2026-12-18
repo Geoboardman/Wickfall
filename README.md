@@ -5,8 +5,9 @@ Top-down pixel extraction game with bullet-hell combat. Solo against bots and mo
 Play it: https://geoboardman.github.io/Wickfall/
 
     npm install
-    npm start            # http://localhost:8080, solo
+    npm start            # online server at http://localhost:8080, solo at /?solo
     npm test             # rules that must never break
+    npm run test:online  # starts the server and connects 11 players
     npm run balance 200  # 200 bot-only raids, prints how each class did
     npm run build:solo   # one self-contained file in dist/index.html
 
@@ -23,7 +24,7 @@ Play it: https://geoboardman.github.io/Wickfall/
 | `public/preview.js` | The live skill previews in the menu. `PLAN` sets where everyone stands |
 | `public/pad.js` | Xbox controller: mapping, dead zone, aim assist strength |
 | `public/art.js` | Sprites, written as rows of characters |
-| `server/server.js` | Serves the files. Also holds the parked online mode |
+| `server/server.js` | Online play: saves, lobbies, raids, rejoining |
 
 ## How gear works
 
@@ -47,4 +48,14 @@ A piece is `{ slot, tier, q, mod, mq, w, sealed }`. `q` and `mq` are roll qualit
 
 The client sends buttons and bag commands, and receives a snapshot of what that player can see. It never changes game state itself. Keep new features inside `sim.js` and online play stays a hosting job.
 
-Parked: open `http://localhost:8080/?online` in two windows and use the same room name. `FAKE_LAG=120 npm start` simulates a slow connection. Online raids start with no gear, because stash and shop are saved only in the browser.
+## Playing with friends
+
+`npm start` prints the addresses to use.
+
+**Same network (LAN party).** Everyone opens the "same network" address. Windows may ask to allow Node through the firewall the first time: allow private networks.
+
+**Over the internet, for an evening.** In a second terminal run `cloudflared tunnel --url http://localhost:8080` and share the link it prints, with `/?room=friday` on the end. Close it when you are done.
+
+Same room name means same raid. Same squad name means same side, up to three. A named room waits until someone presses start. Empty seats are filled with bots, up to 12 players.
+
+Saves live in `profiles.json` beside the project, one per browser. Copy that file to back them up. `FAKE_LAG=100 npm start` lets you feel a slow connection on your own.

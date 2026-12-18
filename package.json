@@ -8,6 +8,7 @@
     "dev": "node --watch server/server.js",
     "balance": "node tools/balance.js",
     "test": "node tools/test.js",
+    "test:online": "node tools/test-online.js",
     "build:solo": "node tools/build-solo.js"
   },
   "dependencies": { "ws": "^8.18.0" },
