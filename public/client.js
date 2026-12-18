@@ -338,7 +338,7 @@ function skillTab(c, L) {
 function menu() {
   $('cls').replaceChildren(...CLASS_IDS.map(id => { const b = el('button', { onclick: () => { pick = id; sel = null; store.set('cls', id); menu(); } }, portrait(id), el('span', { textContent: CLASSES[id].name }), el('small', { textContent: CLASSES[id].role })); b.setAttribute('aria-pressed', id === pick); return b; }));
   for (const t of TABS) { $('t' + t).setAttribute('aria-pressed', t === tab); $('p' + t).hidden = t !== tab; }
-  const c = CLASSES[pick], L = loadout(pick);
+  const c = CLASSES[pick], L = loadout(pick); $('menu').classList.toggle('gear', tab === 'Gear'); $('dock').hidden = tab !== 'Gear';
   skillTab(c, L);
   gearTab();
   $('wallet').replaceChildren(el('span', { className: 'purse' }, coin(0), el('b', { textContent: P.gold }), ' gold'), el('span', { className: 'purse' }, coin(1), el('b', { textContent: P.scrap }), ' scrap')); $('bank').replaceChildren(`Best haul ${P.best}. Escaped ${P.out} of ${P.raids}${P.deep ? `, ${P.deep} from the Deep` : ''}.`);
@@ -350,13 +350,14 @@ function gearTab() {
   const row = (id, from, n, label) => $(id).replaceChildren(...Array.from({ length: n }, (_, i) => { const b = cell(C[from][i], label?.(i) || '', 'none', () => { sel = { from, i }; gearTab(); if (pad.on) $('acts').querySelector('button:not(:disabled)')?.focus(); }, () => todo(from, i, from === 'worn' ? 'keep' : C[from][i].sealed ? 'open' : fits(C[from][i], pick) ? 'wear' : 'send')); if (sel?.from === from && sel.i === i) b.classList.add('sel'); return b; }));
   $('gname').textContent = 'Worn'; row('worn', 'worn', 7, i => i === NECK ? 'Neck' : WORN[i]); row('stash', 'stash', Math.max(cap(C), C.stash.length)); $('stn').textContent = `${C.stash.length} of ${cap(C)}`;
   $('haulbox').hidden = !C.haul.length; row('haul', 'haul', C.haul.length);
-  if (it) $('tip').replaceChildren(...card(it, C.worn, pick, sel.from === 'worn', true)); else $('tip').textContent = 'Pick a piece to wear, sell, melt or improve it. Right click swaps it on or off straight away.';
+  if (it) $('tip').replaceChildren(...card(it, C.worn, pick, sel.from === 'worn', true)); else $('tip').textContent = 'Pick a piece to wear, sell, melt or improve it. Right click wears it, takes it off or breaks its seal straight away.';
   const btn = (t, on, f) => el('button', { className: 'opt', textContent: t, disabled: !on, onclick: f }), go = w => () => todo(sel.from, sel.i, w);
   $('acts').replaceChildren(...(it?.sealed ? [(b => { b.classList.add('seal'); return b; })(btn('Break the seal', true, go('open'))), sel.from !== 'stash' && btn('Store it sealed', !full, go('keep')), btn(`Sell unopened, +${worth(it)} gold`, true, go('sell'))].filter(Boolean) : it ? [sel.from !== 'worn' && fits(it, pick) && btn('Wear', true, go('wear')), !fits(it, pick) && (d => btn(`Send to ${CLASSES[classOf(it)].name}${d.stash.length >= cap(d) ? ' (stash full)' : ''}`, d.stash.length < cap(d), go('send')))(P.chars[classOf(it)]), sel.from !== 'stash' && btn('Put in stash', !full, go('keep')), btn(`Sell, +${worth(it)} gold`, true, go('sell')), btn(`Melt, +${scrapOf(it)} scrap`, true, go('melt')), IMPROVE[it.tier] > 0 && btn(`Improve to ${TIERS[it.tier + 1]}, ${IMPROVE[it.tier]} scrap`, P.scrap >= IMPROVE[it.tier], go('improve'))].filter(Boolean) : []));
   restat();
   const cost = nextCost(C); $('space').replaceChildren(cost === null ? el('span', { textContent: 'Stash is at full size.' }) : btn(`Add ${STASH.step} stash slots, ${cost} gold`, P.gold >= cost, () => op({ do: 'space' }, () => play('chest', .5))));
+  const shut = C.haul.findIndex(i => i.sealed), seals = C.haul.filter(i => i.sealed).length;
   const all = w => () => { sel = null; op({ do: 'all', what: w }, () => play(w === 'sell' ? 'coin' : 'pop', .4)); };
-  $('haulacts').replaceChildren(btn('Stash what fits, sell the rest', true, () => { sel = null; op({ do: 'clear' }, () => play('gear', .4)); }), btn('Sell all', true, all('sell')), btn('Melt all', true, all('melt')));
+  $('haulacts').replaceChildren(...(shut < 0 ? [] : [(b => { b.classList.add('seal'); return b; })(btn(seals > 1 ? `Break a seal, ${seals} left` : 'Break the seal', true, () => { sel = { from: 'haul', i: shut }; todo('haul', shut, 'open'); }))]), btn('Keep what fits, sell the rest', true, () => { sel = null; op({ do: 'clear' }, () => play('gear', .4)); }), btn('Sell all', true, all('sell')), btn('Melt all', true, all('melt')));
   $('shop').replaceChildren(...(P.shop.length ? P.shop.map((it, i) => {
     const cost = price(it), why = full ? 'Stash full' : cost > P.gold ? `${cost - P.gold} gold short` : '', buy = el('button', { className: 'opt buy', disabled: !!why, onclick: () => op({ do: 'buy', i }, () => play('coin', .5)) }, el('span', {}, coin(0), ` ${cost}`), el('small', { textContent: why || 'Buy' })), peek = () => sheet('stats', pick, C.worn, it);
     buy.setAttribute('aria-label', `Buy ${itemName(it)} for ${cost} gold${why ? '. ' + why : ''}`); buy.onfocus = peek;
@@ -374,7 +375,7 @@ function pause(v) { if (game.link.local) game.paused = v; $('pause').hidden = !v
 $('resume').onclick = () => pause(false); $('quit').onclick = () => { if (net.on) { $('pause').hidden = true; net.send({ t: 'quit' }); } else { if (trying) me().worn = P.away.gear; P.away = null; save(); home(); } };
 function demo() { const s = BOT_NAMES.slice(0, 8).map((name, i) => ({ name, cls: CLASS_IDS[(i + (Math.random() * 6 | 0)) % 6], team: i + 1, bot: true })); for (const q of s) q.gear = rivalKit(Math.random, q.cls, .35); game = new Game(new LocalLink(s, true), true); for (let i = 0; i < 240; i++) game.step(); }
 function show(what) { toggleBag(false); $('offer').hidden = true; for (const i of ['menu', 'hud', 'lobby', 'end', 'pause', 'lost']) $(i).hidden = !what.includes(i); document.body.classList.toggle('play', what === 'hud'); }
-function home() { game?.link.close(); show('menu'); menu(); if (sel) $('acts').scrollIntoView({ block: 'center' }); demo(); }
+function home() { game?.link.close(); show('menu'); menu(); if (sel) $('menu').scrollTop = 0; demo(); }
 function begin(link) { game?.link.close(); game = new Game(link, false); game.onEnd = finish; show('hud'); }
 function solo() {
   wake(); mode = 'solo'; sel = null; const gear = enter(P, pick); save();

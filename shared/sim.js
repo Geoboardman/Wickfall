@@ -140,7 +140,8 @@ export class Room {
       v.down -= d * GUTTER.burn * TICK; v.relit = 0; v.lastHit = this.k; if (by?.team) v.downBy = { by, why }; this.emit(v.x, v.y, ['hit', r1(v.x), r1(v.y), Math.max(1, Math.round(d)), by?.id || 0, v.id]);
       if (v.down <= 0) this.die(v, v.downBy.by, v.downBy.why); return;
     }
-    v.hp -= d; if (!burning) { v.hold = 0; v.lastHit = this.k; if (v.drink) v.drink = 0; }
+    const dark = !by && why === 'the Gutter'; // the dark hurts, but it never breaks your grip on a flue, well or chest
+    v.hp -= d; if (!burning) { if (!dark) v.hold = 0; v.lastHit = this.k; if (v.drink) v.drink = 0; }
     if (by?.st?.leech && by.alive && !by.down) by.hp = Math.min(by.max, by.hp + d * by.st.leech);
     if (by && by.team !== v.team) by.dealt = (by.dealt || 0) + d;
     this.emit(v.x, v.y, ['hit', r1(v.x), r1(v.y), Math.max(1, Math.round(d)), by?.id || 0, v.id]);
