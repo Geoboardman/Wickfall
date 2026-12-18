@@ -1,4 +1,4 @@
-import { TICK, DT, TILE, MAP, RAID, SQUAD, MOBS, FLOORS, rulesFor, BTN, CLASSES, CLASS_IDS, SLOTS, TIERS, TIER_GOLD, PERKS, MODS, BAG, itemName, itemText, worth, WEAPONS, fits, fireOf, makeGear, lines, compare, totals, statsOf, starred, STAR, SEAL } from '/shared/config.js';
+import { TICK, DT, TILE, MAP, RAID, SQUAD, HEAR, MOBS, FLOORS, rulesFor, BTN, CLASSES, CLASS_IDS, SLOTS, TIERS, TIER_GOLD, PERKS, MODS, BAG, itemName, itemText, worth, WEAPONS, fits, fireOf, makeGear, lines, compare, totals, statsOf, starred, STAR, SEAL } from '/shared/config.js';
 import { loadProfile, act, buySpace, clearHaul, enter, settle, cap, nextCost, SCRAP, IMPROVE, STASH } from '/shared/stash.js';
 import { makeMap, movePlayer, stepBullet, solid, los } from '/shared/map.js';
 import { Room } from '/shared/sim.js';
@@ -42,10 +42,10 @@ function resize() {
 addEventListener('resize', resize); resize();
 
 const keys = new Set(), mouse = { x: W / 2, y: H / 2, b: 0 };
-let game = null;
+let game = null, cues = store.get('cues', false); // cues = also draw sounds you cannot see
 
 class Game {
-  constructor(link, demo) { this.link = link; this.demo = demo; this.seq = 0; this.pend = []; this.snaps = []; this.bul = new Map(); this.fx = []; this.nums = []; this.err = { x: 0, y: 0 }; this.ct = 0; this.acc = 0; this.rk = 0; this.shake = 0; this.seen = new Set(); this.beams = new Set(); this.feed = []; this.gets = []; this.say = ''; this.sayT = 0; this.flash = new Map(); link.start(this); }
+  constructor(link, demo) { this.link = link; this.demo = demo; this.seq = 0; this.pend = []; this.snaps = []; this.bul = new Map(); this.fx = []; this.nums = []; this.err = { x: 0, y: 0 }; this.ct = 0; this.acc = 0; this.rk = 0; this.shake = 0; this.seen = new Set(); this.beams = new Set(); this.cues = []; this.feed = []; this.gets = []; this.say = ''; this.sayT = 0; this.flash = new Map(); link.start(this); }
   receive(m) {
     if (m.t === 'go') {
       if (this.map) { this.bul.clear(); this.snaps = []; this.pred = this.prev = null; this.err = { x: 0, y: 0 }; this.ct = this.rk = 0; this.seen.clear(); this.beams.clear(); this.fx = []; this.nums = []; this.flash.clear(); this.lx = this.ly = 0; this.fade = 1; this.say = `${FLOORS[m.floor].name}. Harder, richer, and only a flue leads out`; this.sayT = 6; if (!this.demo) play('descend', .8); }
@@ -75,7 +75,7 @@ class Game {
     if (t === 'relit') { this.ring(a, b, 30, '#ffe9a0'); for (let i = 0; i < 16; i++) this.fx.push({ x: a + Math.random() * 14 - 7, y: b + 4, vx: 0, vy: -30 - Math.random() * 60, l: .7, c: '#ffcf6a' }); this.sfx('relit', a, b); }
     if (t === 'join') this.roster.set(a, { name: b, cls: c, team: d });
     if (t === 'sink') this.ring(a, b, 22, '#6fd6c4');
-    if (t === 'sfx') this.sfx(a, b, c);
+    if (t === 'sfx') this.sfx(a, b, c, d, f);
     if (t === 'say') { this.say = a; this.sayT = 4; play('bell', .5); }
     if (t === 'feed') { this.feed.push({ t: 6, s: d === 'relit' ? `${a} relit ${b}` : b ? `${a} snuffed ${b}` : d === 'down' ? `${a} went deeper` : d === 'gutter' ? `${a} ${a === 'You' ? 'are' : 'is'} guttering` : `${a} escaped` }); if (this.feed.length > 5) this.feed.shift(); }
     if (t === 'get') { this.gets.push({ t: 2.2, s: typeof a === 'object' ? `${itemName(a)}: ${itemText(a)}` : a, c: b }); if (this.gets.length > 4) this.gets.shift(); play(b > 1 ? 'gear' : 'coin', .4); }
@@ -83,7 +83,14 @@ class Game {
   found(it, worn) { if (this.demo) return; this.offer = { it, worn, t: it.sealed ? 5 : 7 }; offerUI(this); play(it.sealed || starred(it) ? 'bell' : it.tier > 1 ? 'gear' : 'coin', .5); }
   // Wear the piece you just picked up without opening the bag
   quickWear() { const o = this.offer, b = this.last?.me?.bag; if (!o || o.worn || !b) return; const k = JSON.stringify(o.it), i = b.findLastIndex(x => JSON.stringify(x) === k); if (i >= 0 && fits(o.it, this.self.cls)) { this.link.cmd({ c: 'equip', i }); this.offer = null; offerUI(this); play('gear', .5); } }
-  sfx(n, x, y) { if (this.demo || !this.pred) return; const d = Math.hypot(x - this.pred.x, y - this.pred.y); if (d < 320) play(n, Math.max(.05, 1 - d / 320) * .6); }
+// Where a sound is, how far, and whether a wall is in the way. Your squad is kept quieter so strangers stand out.
+  sfx(n, x, y, who, team) {
+    if (this.demo || !this.pred) return; const me = this.pred, dx = x - me.x, d = Math.hypot(dx, y - me.y), far = HEAR[n] || HEAR.other; if (d > far) return;
+    if (who === this.id) return void play(n, n === 'step' ? .13 : n === 'rummage' ? .4 : .55);
+    const clear = los(this.map, me.x, me.y, x, y), ours = team === this.self.team, vol = (1 - d / far) ** 1.2 * (clear ? 1 : .72) * (ours ? .35 : n === 'step' || n === 'rummage' ? 1.15 : .7);
+    play(n, Math.max(.03, vol), { pan: Math.max(-.95, Math.min(.95, dx / 170)), cut: clear ? 12000 - d / far * 8000 : 1100 - d / far * 600 });
+    if (who && !ours && !clear && cues) { const a = Math.atan2(y - me.y, dx), k = n === 'step' ? 'step' : n === 'rummage' || n === 'chest' ? 'loot' : 'fight', old = this.cues.find(c => c.k === k && Math.abs(Math.atan2(Math.sin(c.a - a), Math.cos(c.a - a))) < .4); if (old) { old.a = a; old.t = .9; } else this.cues.push({ a, k, t: .9 }); }
+  }
   puff(x, y, c, n) { if (calm) n = Math.ceil(n / 3); for (let i = 0; i < n && this.fx.length < 400; i++) { const a = Math.random() * TAU, v = 15 + Math.random() * 60; this.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: .25 + Math.random() * .3, c }); } }
   ring(x, y, r, c) { this.fx.push({ x, y, r, ring: true, l: .3, L: .3, c, vx: 0, vy: 0 }); }
   bakeMini() { const c = this.mini = cv(MAP, MAP), g = c.getContext('2d'); for (let i = 0; i < MAP * MAP; i++) { const v = this.map.t[i]; if (v !== 1) { g.fillStyle = v ? (this.floor === 2 ? '#c98a3a' : '#2a1c30') : this.floor === 2 ? '#8a7350' : '#7a6468'; g.fillRect(i % MAP, i / MAP | 0, 1, 1); } } }
@@ -172,6 +179,7 @@ class Game {
     if (this.hurtT && !this.demo) { g.fillStyle = `rgba(200,30,50,${this.hurtT / 40})`; g.fillRect(0, 0, W, H); }
     if (this.fade > 0) { g.globalAlpha = Math.min(1, this.fade); g.fillStyle = '#0a0608'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; this.fade -= dt * .9; }
     if (this.demo) return;
+    for (const c of this.cues) { c.t -= dt; g.globalAlpha = Math.max(0, Math.min(1, c.t * 1.6)); g.strokeStyle = '#14060e'; g.lineWidth = 5; g.beginPath(); g.arc(x - cx, y - cy, 58, c.a - .24, c.a + .24); g.stroke(); g.strokeStyle = { step: '#e9e2c9', loot: '#ffcf4a', fight: '#ff5d7c' }[c.k]; g.lineWidth = 3; g.beginPath(); g.arc(x - cx, y - cy, 58, c.a - .22, c.a + .22); g.stroke(); g.globalAlpha = 1; } this.cues = this.cues.filter(c => c.t > 0);
     // pointers to lit flues
     for (const [, fx, fy, st, dn] of [...L.f.map(f => [...f, 0]), ...(L.w || []).map(w => [...w, 0, 1]), ...L.p.filter(p => p[9] && this.roster.get(p[0]).team === this.self.team).map(p => [p[0], p[1], p[2], 0, 2])]) { if (st === 2) continue; const X = fx - cx, Y = fy - cy; if (X > 12 && Y > 12 && X < W - 12 && Y < H - 12) continue; const a = Math.atan2(fy - y, fx - x), k = Math.min((W / 2 - 16) / Math.abs(Math.cos(a)), (H / 2 - 16) / Math.abs(Math.sin(a))), px = W / 2 + Math.cos(a) * k, py = H / 2 + Math.sin(a) * k; g.save(); g.translate(px | 0, py | 0); g.rotate(a); g.fillStyle = '#1a0a08'; g.beginPath(); g.moveTo(9, 0); g.lineTo(-6, -7); g.lineTo(-6, 7); g.fill(); g.fillStyle = dn === 2 ? (Math.sin(now * 9) > 0 ? '#ff5a3a' : '#ffb13d') : dn ? '#6fd6c4' : '#ffe07a'; g.beginPath(); g.moveTo(6, 0); g.lineTo(-4, -4); g.lineTo(-4, 4); g.fill(); g.restore(); }
     if (me.hold && !this.done) { const t = me.hold / (TICK * (me.hf ? this.rules.flueHold : this.rules.chestHold)); this.bar(g, x - cx | 0, y - cy - 20 | 0, t * 100, 24, me.hf === 2 ? '#6fd6c4' : '#ffe07a'); }
@@ -303,6 +311,7 @@ function gearTab() {
     const pic = el('div', { className: 'it r' + it.tier + (starred(it) ? ' star' : '') + (fits(it, pick) ? '' : ' off') }, copy(icon(it.slot, it.tier, it.w))); return el('div', { className: 'ware', onpointerenter: peek, onpointerleave: restat }, pic, el('div', {}, ...card(it, C.worn, pick)), buy);
   }) : [el('p', { className: 'keys', textContent: 'Sold out. New stock after your next raid.' })]));
 }
+$('cues').checked = cues; $('cues').onchange = e => { cues = e.target.checked; store.set('cues', cues); };
 for (const t of TABS) $('t' + t).onclick = () => { tab = t; menu(); };
 $('pausekeys').append($('pControls').querySelector('table').cloneNode(true)); // one table, shown in both places
 let bagKey = '';

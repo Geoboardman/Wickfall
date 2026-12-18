@@ -1,5 +1,5 @@
 // Authoritative raid simulation. No DOM, no network: the server, the solo page and the balance tool all run this file.
-import { PVP, GUTTER, SQUAD, TICK, DT, TILE, MAP,  BTN, HITBOX, SIGHT, TIER_GOLD, CLASSES, MOBS, MODS, DEEP, WELLS, FLOORS, rulesFor, CLASS_IDS, PERKS, BAG, statsOf, worth, fits, fireOf, makeGear, compare, starred, SEAL } from './config.js';
+import { HEAR, STRIDE, PVP, GUTTER, SQUAD, TICK, DT, TILE, MAP,  BTN, HITBOX, SIGHT, TIER_GOLD, CLASSES, MOBS, MODS, DEEP, WELLS, FLOORS, rulesFor, CLASS_IDS, PERKS, BAG, statsOf, worth, fits, fireOf, makeGear, compare, starred, SEAL } from './config.js';
 import { makeMap, rng, movePlayer, slide, los, solid, blocked, field, stepBullet, tileAt } from './map.js';
 import { botInput } from './bot.js';
 
@@ -69,7 +69,8 @@ export class Room {
   addMob(k, x, y, team = 0, o = {}) { const c = MOBS[k], hp = team ? c.hp : Math.round(c.hp * (c.boss ? SQUAD.boss : SQUAD.tough)[this.size]), m = { id: this.id(), k, x, y, hx: x, hy: y, hp, max: hp, r: c.r, team, t: Math.floor(this.rnd(0, 40)), a: 0, awake: 0, ttl: 0, vx: 0, vy: 0, ...o }; this.mobs.set(m.id, m); return m; }
 
   // ---- messages -------------------------------------------------------
-  emit(x, y, e, all) { for (const p of this.players.values()) if (p.wire && (all || Math.hypot(p.x - x, p.y - y) < 420)) p.out.e.push(e); }
+  emit(x, y, e, all) { const far = e[0] === 'sfx' ? HEAR[e[1]] || HEAR.other : e[0] === 'death' ? HEAR.death : 420; for (const p of this.players.values()) if (p.wire && (all || Math.hypot(p.x - x, p.y - y) < far)) p.out.e.push(e); }
+  noise(p, n) { this.emit(p.x, p.y, ['sfx', n, r1(p.x), r1(p.y), p.id, p.team]); }
   shoot(o, b) {
     const n = { id: this.id(), x: o.x, y: o.y, a: 0, s: 100, l: 30, age: 0, c: 0, w: 0, f: 0, n: 0, r: 3, o: o.id, tm: o.team, d: 5, k: 'shard', px: o.x, py: o.y, ...b };
     this.bullets.set(n.id, n);
@@ -145,6 +146,7 @@ export class Room {
     const near = this.mates(p); if (!near.length) return this.die(p, p.downBy.by, p.downBy.why); // nobody left to save you
     const help = near.find(q => Math.hypot(q.x - p.x, q.y - p.y) < GUTTER.reach && this.k - (q.lastHit ?? -999) > 8);
     if (!help) { p.relit = 0; if (--p.down <= 0) this.die(p, p.downBy.by, p.downBy.why); return; } // the flame holds while someone tends it
+    if (p.relit % 14 === 6) this.noise(help, 'tend');
     if (++p.relit >= T(GUTTER.hold)) { p.down = p.relit = 0; p.hp = p.max * GUTTER.back; p.safe = T(GUTTER.safe); this.emit(0, 0, ['feed', help.name, p.name, help.cls, 'relit'], true); this.emit(p.x, p.y, ['relit', r1(p.x), r1(p.y)]); }
   }
   die(p, by, why) {
@@ -223,11 +225,12 @@ export class Room {
     const was = p.pb, hit = b => (inp.b & b) && !(was & b); p.pb = inp.b;
     p.mv = Math.hypot(inp.mx, inp.my) > .1; p.still = p.mv || p.dt > 0 ? 0 : p.still + 1;
     if (inp.b & (BTN.FIRE | BTN.Q | BTN.E) && p.safe > 1) p.safe = 1;
-    movePlayer(this.map, p, inp);
+    const ox = p.x, oy = p.y; movePlayer(this.map, p, inp);
+    if (p.mv && !p.down && !p.stealth && !(inp.b & BTN.FOCUS) && p.dt <= 0) { p.pace = (p.pace || 0) + Math.hypot(p.x - ox, p.y - oy); if (p.pace > STRIDE) { p.pace = 0; this.noise(p, 'step'); } }
     if (p.dt > 0 || p.down) return;
-    if (hit(BTN.DRINK) && p.dr > 0 && !p.drink && p.hp < p.max) { p.drink = T(this.rules.draughtTime); p.dr--; this.emit(p.x, p.y, ['sfx', 'drink', r1(p.x), r1(p.y)]); }
+    if (hit(BTN.DRINK) && p.dr > 0 && !p.drink && p.hp < p.max) { p.drink = T(this.rules.draughtTime); p.dr--; this.noise(p, 'drink'); }
     const tip = { x: p.x, y: p.y, id: p.id, team: p.team };
-    const snd = n => this.emit(p.x, p.y, ['sfx', n, r1(p.x), r1(p.y)]);
+    const snd = n => this.noise(p, n);
     const reveal = () => { if (p.stealth && !p.deep) p.stealth = 1; };
     // primary
     if (!p.drink && !p.stance) {
@@ -346,12 +349,13 @@ export class Room {
     const ch = !fl && !well && this.chests.find(c => !c.open && Math.hypot(c.x - p.x, c.y - p.y) < 17);
     const on = fl || well || ch;
     if (!on || p.holdOn !== on.id) { p.hold = 0; p.holdOn = on ? on.id : 0; }
+    if (on && p.hold % 9 === 4) this.noise(p, fl || well ? 'climb' : 'rummage');
     if (on && ++p.hold >= T(fl || well ? this.rules.flueHold : this.rules.chestHold)) {
       p.hold = 0;
       if (well) return this.descend(p);
       if (fl) { if (!fl.by) { fl.by = p.team; fl.die = this.k + T(8); } this.emit(0, 0, ['feed', p.name, '', p.cls, ''], true); this.emit(p.x, p.y, ['rise', r1(p.x), r1(p.y), p.cls]); this.finish(p, { out: true }); }
       else {
-        ch.open = 1; this.emit(ch.x, ch.y, ['sfx', 'chest', r1(ch.x), r1(ch.y)]);
+        ch.open = 1; this.noise(p, 'chest');
 this.spoils(p, ch.x, ch.y + 8, 13, this.rnd(8, 16) * (1 + ch.depth), (q, cut) => { // in a squad a chest may hold a drink for you instead of gear
           if (this.R() < Math.min(1, cut * 1.15)) return this.R() < .3 * cut ? [this.rollGear(ch.depth, q.cls), { k: 'draught' }] : [this.rollGear(ch.depth, q.cls)]; return this.R() < .5 ? [{ k: 'draught' }] : []; });
       }

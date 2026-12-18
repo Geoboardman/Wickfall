@@ -39,6 +39,10 @@ A piece is `{ slot, tier, q, mod, mq, w, sealed }`. `q` and `mq` are roll qualit
 
 `GUTTER` controls going down and being relit: time left, how long a relight takes, and how many chances you get. Solo players die outright.
 
+## Sound
+
+`HEAR` sets how far each sound carries and `STRIDE` how often feet land. The simulation decides who can hear what; `sfx()` in the client turns it into direction, distance and muffling. `sound.js` holds the effects, all made from oscillators.
+
 ## Rule that keeps multiplayer possible
 
 The client sends buttons and bag commands, and receives a snapshot of what that player can see. It never changes game state itself. Keep new features inside `sim.js` and online play stays a hosting job.

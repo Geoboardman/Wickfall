@@ -36,6 +36,9 @@ export const SQUAD = {
   range: 260,                     // how close you must be to share in a chest or a kill, about one screen
   share: n => n > 1 ? SQUAD.teams[n] / SQUAD.teams[1] : 1, // fewer squads split the same dungeon, so each member's cut is smaller
 };
+// How far each sound carries, in world pixels (a screen is about 260 from you to the edge). Walls muffle, they do not block.
+export const HEAR = { step: 210, rummage: 330, chest: 380, drink: 170, tend: 220, climb: 300, death: 620, other: 600 }; // other = attacks and skills
+export const STRIDE = 27; // pixels between footsteps. Holding the slow-down key, vanishing or crawling makes none
 export const GUTTER = {
   time: [20, 10],   // seconds before you burn out, first and second time. After that you die outright
   hold: 3,          // seconds a teammate must stand beside you
