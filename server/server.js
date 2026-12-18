@@ -1,6 +1,6 @@
 // Online play: files, saves, lobbies and raids. Players send buttons and requests; everything is decided here.
 import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { WebSocketServer } from 'ws';
-import { Room } from '../shared/sim.js'; import { CLASSES, CLASS_IDS, SQUAD, TICK } from '../shared/config.js';
+import { Room } from '../shared/sim.js'; import { CLASSES, CLASS_IDS, SQUAD, TICK, RIVAL_TREASURE, rivalGear } from '../shared/config.js';
 import { loadProfile, apply, enter, settle, makeStock, publicProfile } from '../shared/stash.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), PORT = +(process.env.PORT ?? 8080), WAIT = +process.env.LOBBY_SECONDS || 20, LAG = +process.env.FAKE_LAG || 0, MAX = 12;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png' };
@@ -61,7 +61,7 @@ const tell = l => { for (const c of l.who) send(c, { t: 'lobby', in: l.left, cod
 setInterval(() => { for (const l of lobbies.values()) { if (!l.who.length) { lobbies.delete(l.code); continue; } if (l.left === null) continue; if (--l.left <= 0) launch(l); else tell(l); } }, 1000);
 
 // ---- raids
-const botSeat = (name, team) => ({ name, cls: CLASS_IDS[Math.random() * 6 | 0], team, bot: true, sk: [Math.random() < .4 ? 'x' : 'q', 'e'] });
+const botSeat = (name, team, cls = CLASS_IDS[Math.random() * 6 | 0]) => ({ name, cls, gear: rivalGear(Math.random, cls, RIVAL_TREASURE[0]), team, bot: true, sk: [Math.random() < .4 ? 'x' : 'q', 'e'] });
 function launch(l) {
   if (lobbies.get(l.code) !== l || !l.who.length) return; lobbies.delete(l.code);
   const teams = [], byName = new Map(); let next = 1;

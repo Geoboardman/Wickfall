@@ -1,4 +1,5 @@
 // All art is drawn from these strings or generated in code. Edit a character, reload, done.
+import { JEWELS } from '/shared/config.js';
 const P = {
   warden: { k: '#1a1013', b: '#c98a2e', B: '#f0c35a', d: '#7d4d1d', e: '#fff3c4', c: '#5c2f33', C: '#7e4242', m: '#8d98a0' },
   cinder: { k: '#1a1013', h: '#3a1f2b', H: '#5a2f3c', r: '#d8432b', o: '#ff9a3d', s: '#e8b792', c: '#6d2330', C: '#97323a', e: '#1a1013' },
@@ -42,6 +43,7 @@ const S = {
   chest: ['.kkkkkkkkkkkk.','kBBBBBmmBBBBbk','kBBBBBmmBBBbbk','kmmmmmmmmmmmmk','kkkkkkeekkkkkk','kBBBBkeekBBBbk','kBBBBBmmBBBbbk','kbbbbbmmbbbbbk','kmbbbbbbbbbbmk','.kkkkkkkkkkkk.'],
   chestOpen: ['.kkkkkkkkkkkk.','kbbbbbbbbbbbbk','kkkkkkkkkkkkkk','k............k','kkkkkkkkkkkkkk','kBBBBkmmkBBBbk','kBBBBBmmBBBbbk','kbbbbbmmbbbbbk','kmbbbbbbbbbbmk','.kkkkkkkkkkkk.'],
 };
+S.double = S.snuffer; P.double = { ...P.snuffer, h: '#b8b09c', H: '#f0ead8', c: '#9a927e', C: '#d0c8b0' };
 export const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const cache = {};
 // tint: solid colour for hit flashes; gold: recolour a chest
@@ -53,7 +55,7 @@ export function sprite(name, tint = '') {
 }
 export const footColor = { warden: '#3a2326', cinder: '#3a1f2b', fletcher: '#33281a', snuffer: '#1c182c', lampwright: '#1f3840', piper: '#143a3c' };
 
-export const BULLET = { wax: '#ff8f3a', dust: '#ffd05a', foe: '#ff5d7c', knell: '#ff3b5c', shard: '#ffc861', ember: '#ff8a3a', spark: '#ffb04a', ash: '#ff6f47', thorn: '#b6e36a', snare: '#8fae4a', needle: '#c9b2ff', mine: '#b497ff', glass: '#ffe98a', note: '#a6fff0', mirror: '#fff0c0' };
+export const BULLET = { coal: '#ff7a2a', wax: '#ff8f3a', dust: '#ffd05a', foe: '#ff5d7c', knell: '#ff3b5c', shard: '#ffc861', ember: '#ff8a3a', spark: '#ffb04a', ash: '#ff6f47', thorn: '#b6e36a', snare: '#8fae4a', needle: '#c9b2ff', mine: '#b497ff', glass: '#ffe98a', note: '#a6fff0', mirror: '#fff0c0' };
 // Hostile shots: white core, hot ring, black rim. Friendly shots: flat and dim, so the eye can ignore them.
 export function orb(r, col, hostile) {
   const key = 'o' + r + col + hostile; if (cache[key]) return cache[key];
@@ -109,6 +111,8 @@ const ICON = [
   ['.kk.....kk.', 'kTTkkkkkTtk', 'kTTTTTTtttk', '.kTTTTtttk.', '.kTTTTtttk.', '.kTTTTtttk.', '.kbbbbbbbk.', '.kTTTTtttk.', '..kTTtttk..', '...kkkkk...', '...........'],
   ['...kkkkk...', '...kTTtk...', '...kTTtk...', '...kbbbk...', '...kTTtk...', '...kTTtkkk.', '..kTTTTTttk', '..kTTTTtttk', '..kkkkkkkkk', '..kbbbbbbbk', '..kkkkkkkkk'],
   ['.....k.....', '....kok....', '....kok....', '...koyok...', '....kyk....', '...kkkkk...', '...kTTtk...', '...kTTtk...', '...kTTtk...', '..kbbbbbk..', '..kkkkkkk..'],
+  ['.kk.....kk.', 'kTk.....kTk', 'kTk.....kTk', '.kTk...kTk.', '..kTkkkTk..', '...kkkkk...', '..kJGGJJk..', '.kJGsGJJJk.', '.kJGGJJJJk.', '..kJJJJJk..', '...kkkkk...'],
+  ['...kkkkk...', '..kJGsJJk..', '..kGsGJJk..', '..kJGJJJk..', '.kkkJJJkkk.', 'kTTkkkkkttk', 'kTk.....ktk', 'kTk.....ktk', 'kTTk...kttk', '.kTTTtttkk.', '..kkkkkkk..'],
 ];
 // Weapons point up and to the right. The same picture is the bag icon and what you hold. T/t take the tier colour.
 const WICON = {
@@ -130,13 +134,20 @@ const WICON = {
   drifter:   ['......kk...', '.....kTTk..', '....kTggTk.', '....kgssgk.', '....kgssgk.', '....kTggtk.', '....kkttk..', '...kbkkk...', '..kbk......', '.kbk.......', '.kk........'],
   splitreed: ['.....k.k.k.', '....kTkTkTk', '....kTkTkTk', '...kTkTkTk.', '...kwwwwk..', '..kwkwwk...', '..kwwwk....', '.kwkwk.....', '.kwwk......', '..kk.......', '...........'],
   femur:     ['......kk.kk', '.....kwwkwk', '.....kwwwwk', '......kwwk.', '.....kTtkk.', '....kTtk...', '..kkwwk....', '.kwwwk.....', '.kwwwk.....', '..kkwk.....', '....k......'],
+  tidebell:  ['...kkkkkk..', '..kTTTTttk.', '.kTggTTtttk', '.kTTTTTtttk', '.kTTTTtttkk', 'ggTTTTttk..', '.gggkkttk..', 'g.gggkkk...', '.kbkggg.g..', 'kbk..g.g...', 'kk.........'],
+  wyrm:      ['......kk.kk', '.....kTTkTk', '....kTrTTTk', '....kTTToyo', '...kTTtkyoy', '...kTtkkkoo', '..kTtk.....', '..kTtk.....', '.kbtk......', 'kbbk.......', 'kkk........'],
+  hail:      ['.kkTTTTkk..', 'kTtkkkkbTk.', '.s.gs..kbTk', '..s.gs.kbTk', '.g.s.gs.kbT', '..g.s.g.kbT', '...g.s..kbT', '....g.s.kTk', '.....g.sTk.', '........k..', '...........'],
+  reaver:    ['..kkkkkkk..', '.ksssssTTk.', 'kssTTTTTTtk', 'ksTkkkkTTtk', 'kTk...kkTtk', 'kk...kbkTtk', '....kbk.ktk', '...kbk..kk.', '..kbk......', '.kbk.......', '.kk........'],
+  sun:       ['...y...y...', '....kkkk..y', 'y..kyyyyk..', '..kyssyygk.', '..kyssyygk.', '..kyyyyggk.', '...kyyggk.y', '...kkkkk...', '..kbk..y...', '.kbk.......', '.kk........'],
+  crown:     ['.....T.T.Tk', '....kTTTTTk', '....kwwwwk.', '...kwkwkwk.', '...kwwwwwk.', '....kwkwk..', '...kTTtk...', '..kTtk.....', '.kTtk......', 'kTtk.......', '.kk........'],
   rattle:    ['....kkkkk..', '...kTTTttk.', '..kTkTtktk.', '..kTTTtttk.', '..kTtktttk.', '..kkttttk..', '..kwkkkk...', '.kwk.......', 'kwk........', 'kk.........', '...........'],
 };
+export const gemOf = j => JEWELS[j]?.color || '#c8371f';
 const TIERC = [['#777', '#555'], ['#d8dedb', '#8f9c9a'], ['#8fd8ff', '#3f8fc4'], ['#ffd95a', '#d1872a']];
 export function icon(slot, tier, w = '', sealed = 0) {
-  if (sealed) w = 'sealed';
-  const key = 'i' + slot + tier + w; if (cache[key]) return cache[key]; const c = cv(11, 11), g = c.getContext('2d'), m = { k: '#140d14', T: TIERC[tier][0], t: TIERC[tier][1], b: '#6b4226', o: '#ff8a3a', w: '#e9e2c9', g: '#ffe98a', s: '#f4ecd8', r: '#c8371f', p: '#ff9a80', y: '#fff0b0' };
-  (WICON[w] || ICON[slot]).forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = m[ch]; g.fillRect(x, y, 1, 1); } })); return (cache[key] = c);
+  if (sealed) w = slot > 3 ? 'shut' : 'sealed'; const gem = slot > 3 ? gemOf(w) : '';
+  const key = 'i' + slot + tier + w; if (cache[key]) return cache[key]; const c = cv(11, 11), g = c.getContext('2d'), m = { k: '#140d14', T: TIERC[tier][0], t: TIERC[tier][1], b: '#6b4226', o: '#ff8a3a', w: '#e9e2c9', g: '#ffe98a', s: '#f4ecd8', r: '#c8371f', p: '#ff9a80', y: '#fff0b0', J: gem, G: gem };
+  (WICON[w] || ICON[slot]).forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = m[ch]; g.fillRect(x, y, 1, 1); if (ch === 'J') { g.fillStyle = '#00000038'; g.fillRect(x, y, 1, 1); } } })); return (cache[key] = c);
 }
 
 // One bullet at screen position X, Y
@@ -144,5 +155,6 @@ export function drawShot(g, b, X, Y, foe) {
   const col = foe && b.tm ? '#ff4f6a' : BULLET[b.k];
   if (b.k === 'snare' || b.k === 'mine') { g.fillStyle = foe ? '#ff4f6a' : col; const q = b.k === 'snare' ? 5 : 3; for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) g.fillRect(X + u * q * .6 - 1 | 0, Y + v * q * .6 - 1 | 0, 2, 2); g.fillRect(X - 1 | 0, Y - 1 | 0, 2, 2); return; }
   if (b.k === 'thorn' || b.k === 'needle') { const c = Math.cos(b.a), s = Math.sin(b.a), l = b.k === 'thorn' ? 9 : 6; g.lineWidth = foe ? 5 : 2; g.strokeStyle = foe ? '#1a0410' : col + 'aa'; g.beginPath(); g.moveTo(X - c * l, Y - s * l); g.lineTo(X + c * 2, Y + s * 2); g.stroke(); if (foe) { g.lineWidth = 3; g.strokeStyle = col; g.stroke(); } }
+  if (b.k === 'coal') { const f = (performance.now() / 90 + (b.id || 0) * 3 | 0) % 3, q = (c, u, v, w, h) => { g.fillStyle = c; g.fillRect((X | 0) + u, (Y | 0) + v, w, h); }; q(foe ? '#1a0410' : '#1a1013aa', -4, 0, 9, 4); q(col, -3, 0, 7, 3); q(foe ? '#ffe3e0' : '#ffd05a', -2 + f, 0, 2, 2); q(col, -1 + f % 2, -3, 2, 3); return; }
   const o = orb(b.r, col, foe); g.drawImage(o, Math.round(X) - (o.width >> 1), Math.round(Y) - (o.height >> 1));
 }

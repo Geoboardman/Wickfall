@@ -62,6 +62,8 @@ export const SLOTS = [
   { id: 'tread', name: 'Tread',  key: 'spd',  range: [0, [.02, .06], [.05, .10], [.09, .14]], show: v => `+${pct(v)} speed` },
   { id: 'wick',  name: 'Wick',   key: 'cool', range: [0, [.04, .11], [.09, .18], [.16, .26]], show: v => `${pct(v)} faster skills` },
 ];
+// Jewelry is worn in places 4 (necklace), 5 and 6 (rings). It never carries plain stats: armor makes you stronger, jewelry makes you different.
+export const WORN = ['Weapon', 'Plate', 'Tread', 'Wick', 'Necklace', 'Ring', 'Ring'], NECK = 4, RING = 5;
 export const TIERS = ['Bare', 'Tempered', 'Fine', 'Relic'];
 export const TIER_GOLD = [0, 12, 40, 110];
 export const MODS = {
@@ -114,6 +116,43 @@ export const PERKS = {
     lownote:   { name: 'Low note', text: 'Every third attack adds a slow, heavy note straight down the middle' },
   },
 };
+// Necklaces belong to one class and change how it plays. Rings fit anyone, and most have a catch. Rules live in sim.js: search for has(p, 'id').
+export const JEWELS = {
+  hoard:     { cls: 'warden', name: 'Hoarder\'s Bell', color: '#ffd76a', text: 'Mirror stance keeps every shot it catches, then throws them all at once where you aim' },
+  undertow:  { cls: 'warden', name: 'Grapnel Chain', color: '#9fb4c4', text: 'Ram drags enemies along with you. Slam them into a wall for heavy damage' },
+  aftertoll: { cls: 'warden', name: 'Second Toll', color: '#7fe0d0', text: 'Every attack rings again half a second later, from where you stood' },
+  contagion: { cls: 'cinder', name: 'Fever Locket', color: '#ff5a2a', text: 'Your fire sets enemies burning. Anyone who dies burning explodes and spreads it' },
+  trail:     { cls: 'cinder', name: 'Cinder Hem', color: '#ffb03a', text: 'You leave burning coals behind you wherever you walk' },
+  implode:   { cls: 'cinder', name: 'Drawn Breath', color: '#e08aff', text: 'After every burst, a second ring of sparks closes in on the same spot' },
+  bloom:     { cls: 'fletcher', name: 'Briar Heart', color: '#ff6a9a', text: 'Full draws burst into a ring of thorns on whatever they hit, walls included' },
+  gale:      { cls: 'fletcher', name: 'Swallow\'s Knot', color: '#8fd8ff', text: 'Vault fully draws your next shot. Landing a full draw takes 4 seconds off Vault' },
+  quarry:    { cls: 'fletcher', name: 'Quarry Tooth', color: '#c8e070', text: 'Your thorns snare what they hit, and you hit snared enemies 40% harder' },
+  twin:      { cls: 'snuffer', name: 'Paper Double', color: '#f0ead8', text: 'Snuff out leaves a double of you that fights on, then bursts into needles' },
+  boomer:    { cls: 'snuffer', name: 'Homing Thread', color: '#ff8a8a', text: 'Needles that miss turn around and fly back to you, hitting whatever is between' },
+  hunger:    { cls: 'snuffer', name: 'Hungry Locket', color: '#c04aff', text: 'Snuffing a rival readies both skills. Killing a monster takes 3 seconds off them' },
+  sentry:    { cls: 'lampwright', name: 'Watchman\'s Lens', color: '#fff3a0', text: 'Your Hearth also shoots at the nearest enemy' },
+  pinball:   { cls: 'lampwright', name: 'Marble Heart', color: '#7fb8ff', text: 'Your bolts bounce five more times and last twice as long' },
+  turncoat:  { cls: 'lampwright', name: 'Turncoat Mirror', color: '#d8e0e8', text: 'Flashpulse turns enemy shots around instead of erasing them' },
+  exhume:    { cls: 'piper', name: 'Gravedigger\'s Tag', color: '#8fe08a', text: 'Everything you kill rises as a skull that fights for you for 12 seconds' },
+  ribcage:   { cls: 'piper', name: 'Ribcage', color: '#f4ecd0', text: 'Ossuary circles you as you move and lasts twice as long' },
+  baton:     { cls: 'piper', name: 'Conductor\'s Baton', color: '#ffcf4a', text: 'Two skulls always follow you, and all your skulls shoot where you aim, when you attack' },
+  kindle:    { name: 'Ember Ring', color: '#ff7a2a', text: 'Your hits set enemies burning for 3 seconds', cost: 'They land 25% softer' },
+  lastlight: { name: 'Last Light', color: '#fff3b0', text: 'A killing blow leaves you at 1 health and safe for a moment', cost: 'Then the ring shatters for good' },
+  grave:     { name: 'Grave Ring', color: '#8fb08a', text: 'Monsters you kill get up and fight for you for 10 seconds, three at a time' },
+  moth:      { name: 'Moth Ring', color: '#c9b79a', text: 'Hear everything from half again as far, and sense chests through walls', cost: 'Your own footsteps carry further too' },
+  tithe:     { name: 'Tithe Ring', color: '#d8203a', text: 'Your skills recharge 45% sooner', cost: 'Each one costs you 5 health' },
+  hush:      { name: 'Hush Ring', color: '#7a8ab0', text: 'Stand still for a second and you vanish until you move', cost: 'Attacking or opening something shows you' },
+  magpie:    { name: 'Magpie Ring', color: '#ffe04a', text: 'Hit 1% harder for every 8 gold you carry, up to 35%', cost: 'Everyone can see you glitter' },
+  flint:     { name: 'Flint Ring', color: '#e8a070', text: 'Using a skill throws sparks out all around you' },
+};
+export const necksFor = cls => Object.keys(JEWELS).filter(j => JEWELS[j].cls === cls), RINGS = Object.keys(JEWELS).filter(j => !JEWELS[j].cls);
+export const JEWEL_GOLD = { neck: 260, ring: 160, legend: 280 };
+export const BURN = { time: 3, share: .55, fever: .45 };  // seconds, and the share of a hit that burns on top (ring, necklace)
+// Chance that a piece of loot is something special instead, by how deep it lies: [legend, necklace, ring]. Depth 3 and 5 are boss rooms.
+export const TREASURE = [[.001, .003, .005], [.002, .007, .011], [.004, .015, .022], [.03, .07, .09], [.01, .025, .035], [.05, .11, .13]];
+export const BOSS_TREASURE = [.45, .8];                   // chance that a boss drops one, on top of its relics: Halls, Deep
+export const RIVAL_TREASURE = [.1, .25];                  // share of bot rivals who wear one. Beat them and it is yours
+
 // Weapons replace parts of a class's basic attack: anything in `fire` overrides CLASSES[cls].fire.
 // n/spread = fan, ring = full circle, jit = random scatter, wave = weaving pair, curl/meet = pair that starts wide and crosses `meet` px ahead, push = knockback.
 export const WEAPONS = {
@@ -134,10 +173,21 @@ export const WEAPONS = {
   drifter:   { cls: 'lampwright', name: 'Drifting Lantern', text: 'Big, slow lights that linger and fill a room', fire: { cd: .72, dmg: 15, r: 7, speed: 78, life: 2.5, bounce: 3 } },
   splitreed: { cls: 'piper', name: 'Split Reed', text: 'Three tight notes that fly straight and far', fire: { cd: .44, n: 3, spread: .14, dmg: 7, speed: 265, life: 1.05, wave: 0 } },
   femur:     { cls: 'piper', name: 'Bass Femur', text: 'One heavy note that shoves enemies back', fire: { cd: .74, dmg: 23, r: 7, speed: 150, life: 1.35, wave: 0, push: 170 } },
+  // Super rare, one per class. These bend the class into something else
+  tidebell:  { cls: 'warden', legend: 1, name: 'The Drowned Bell', text: 'Each swing sends a slow wave across the whole room, through everyone', fire: { cd: .95, n: 13, spread: 1, dmg: 10, speed: 165, life: 1.6, r: 4, pierce: 1 } },
+  wyrm:      { cls: 'cinder', legend: 1, name: 'Wyrm\'s Throat', text: 'Hold to breathe fire. Everything it touches burns', fire: { cd: .1, jit: .3, dmg: 5, r: 5.5, speed: 200, life: .62, burst: 0, burn: .7 } },
+  hail:      { cls: 'fletcher', legend: 1, name: 'Hail of Thorns', text: 'No drawing. Hold to pour out a stream of thorns', fire: { cd: .1, charge: 0, jit: .14, dmg: 6.5, speed: 390, life: .75, r: 2.5 } },
+  reaver:    { cls: 'snuffer', legend: 1, name: 'Moonreaver', text: 'One huge blade of moonlight that passes through everyone', fire: { cd: .58, dmg: 22, r: 9, speed: 235, life: .8, pierce: 1 } },
+  sun:       { cls: 'lampwright', legend: 1, name: 'Captive Sun', text: 'A slow, huge sun that bounces around the room and throws off sparks', fire: { cd: 1.2, dmg: 30, r: 10, speed: 62, life: 4.2, bounce: 6, pierce: 1, sun: 1 } },
+  crown:     { cls: 'piper', legend: 1, name: 'Crown Flute', text: 'Every third attack calls up a skull to fight beside you, up to four', fire: { cd: .42, dmg: 7, raise: 3 } },
   rattle:    { cls: 'piper', name: 'Rattle', text: 'A rapid spray that rewards getting close', fire: { cd: .13, jit: .42, dmg: 7.5, speed: 250, life: .48, r: 3, wave: 0 } },
 };
-export const weaponsFor = cls => Object.keys(WEAPONS).filter(w => WEAPONS[w].cls === cls);
-export const fits = (it, cls) => !it?.sealed && (!it?.w || WEAPONS[it.w]?.cls === cls);
+export const weaponsFor = cls => Object.keys(WEAPONS).filter(w => WEAPONS[w].cls === cls && !WEAPONS[w].legend), legendFor = cls => Object.keys(WEAPONS).find(w => WEAPONS[w].cls === cls && WEAPONS[w].legend);
+export const classOf = it => it?.w ? WEAPONS[it.w]?.cls : it?.j ? JEWELS[it.j]?.cls : undefined; // whose piece is it? undefined = anyone's
+export const special = it => !!(it?.j || WEAPONS[it?.w]?.legend);
+// Where a piece goes when you put it on. Two of the same ring never stack, so a twin swaps with the one you wear
+export const placeFor = (gear, it) => it.slot !== RING ? it.slot : gear[5]?.j === it.j && it.j ? 5 : gear[6]?.j === it.j && it.j ? 6 : !gear[5] ? 5 : !gear[6] ? 6 : 5;
+export const fits = (it, cls) => !it?.sealed && (!it?.w || WEAPONS[it.w]?.cls === cls) && (!it?.j || (!!JEWELS[it.j] && (JEWELS[it.j].cls || cls) === cls));
 export const fireOf = (cls, gear) => ({ ...CLASSES[cls].fire, ...(gear[0]?.w && fits(gear[0], cls) ? WEAPONS[gear[0].w].fire : null) });
 export const DROPS = { weapon: .4, otherClass: 1 / 3 }; // share of gear that is a weapon, and share of those meant for another class
 // The one place new gear is made. R = random 0..1, cls = who it is mostly for
@@ -147,17 +197,25 @@ export function makeGear(R, tier, cls, slot = R() < DROPS.weapon ? 0 : 1 + Math.
   if (slot === 0) it.w = any(weaponsFor(cls && (sealed || R() >= DROPS.otherClass) ? cls : any(CLASS_IDS.filter(c => c !== cls))));
   return it;
 }
+const pickOf = (R, l) => l[Math.floor(R() * l.length)];
+export const makeNeck = (R, cls, sealed) => ({ slot: NECK, tier: 3, j: pickOf(R, necksFor(cls && (sealed || R() >= DROPS.otherClass) ? cls : pickOf(R, CLASS_IDS))), ...(sealed ? { sealed: 1 } : null) });
+export const makeRing = R => ({ slot: RING, tier: 3, j: pickOf(R, RINGS) });
+export function makeLegend(R, cls, sealed) { const it = makeGear(R, 3, cls, 0, sealed, .4); it.w = legendFor(classOf(it)); return it; }
+// Roll for something special. Returns null most of the time
+export function treasure(R, cls, odds) { const r = R(), [a, b, c] = odds; return r < a ? makeLegend(R, cls, R() < .5) : r < a + b ? makeNeck(R, cls, R() < .5) : r < a + b + c ? makeRing(R) : null; }
+// What a bot rival wears: jewelry they can use, or nothing
+export function rivalGear(R, cls, luck, gear = []) { const g = [0, 1, 2, 3, 4, 5, 6].map(i => gear[i] || null); if (R() < luck) { if (R() < .5) g[4] = { slot: 4, tier: 3, j: pickOf(R, necksFor(cls)) }; else g[5] = makeRing(R); } return g; }
 export const BAG = 8;
 const within = (r, q = .5) => r[0] + (r[1] - r[0]) * q, tidy = (k, v) => k === 'hp' ? Math.round(v) : Math.round(v * 100) / 100; // what you read is exactly what you get
 // The rolled lines of a piece: [{ key, v, q, text }]
-export const lines = i => !i || i.sealed ? [] : [[SLOTS[i.slot], SLOTS[i.slot].range[i.tier], i.q ?? .5], i.mod && [MODS[i.mod], MODS[i.mod].range, i.mq ?? .5]].filter(Boolean).map(([d, r, q]) => { const v = tidy(d.key, within(r, q)); return { key: d.key, v, q, text: d.show(v) }; });
+export const lines = i => !i || i.sealed || i.j ? [] : [[SLOTS[i.slot], SLOTS[i.slot].range[i.tier], i.q ?? .5], i.mod && [MODS[i.mod], MODS[i.mod].range, i.mq ?? .5]].filter(Boolean).map(([d, r, q]) => { const v = tidy(d.key, within(r, q)); return { key: d.key, v, q, text: d.show(v) }; });
 export const starred = i => lines(i).some(l => l.q >= STAR);
-export const itemName = i => i.sealed ? `Sealed ${TIERS[i.tier]} ${SLOTS[i.slot].name}` : `${i.mod ? MODS[i.mod].name + ' ' : ''}${TIERS[i.tier]} ${i.w ? WEAPONS[i.w].name : SLOTS[i.slot].name}`;
-export const itemText = i => i.sealed ? 'Its powers stay hidden until you escape and break the seal' : (i.w ? `${CLASSES[WEAPONS[i.w].cls].name} weapon. ${WEAPONS[i.w].text}. ` : '') + lines(i).map(l => l.text).join(', ');
-export const worth = i => !i ? 0 : i.sealed ? SEAL.gold : Math.round(TIER_GOLD[i.tier] * (.7 + .6 * (i.q ?? .5)));
+export const itemName = i => i.sealed ? i.slot > 3 ? `Sealed ${WORN[i.slot]}` : `Sealed ${TIERS[i.tier]} ${WORN[i.slot]}` : i.j ? JEWELS[i.j].name : WEAPONS[i.w]?.legend ? WEAPONS[i.w].name : `${i.mod ? MODS[i.mod].name + ' ' : ''}${TIERS[i.tier]} ${i.w ? WEAPONS[i.w].name : SLOTS[i.slot].name}`;
+export const itemText = i => i.sealed ? 'Its powers stay hidden until you escape and break the seal' : i.j ? `${JEWELS[i.j].text}${JEWELS[i.j].cost ? '. ' + JEWELS[i.j].cost : ''}` : (i.w ? `${CLASSES[WEAPONS[i.w].cls].name} weapon. ${WEAPONS[i.w].text}. ` : '') + lines(i).map(l => l.text).join(', ');
+export const worth = i => !i ? 0 : i.sealed ? (i.slot === NECK ? SEAL.gold + 60 : SEAL.gold) : i.slot === NECK ? JEWEL_GOLD.neck : i.slot === RING ? JEWEL_GOLD.ring : WEAPONS[i.w]?.legend ? JEWEL_GOLD.legend : Math.round(TIER_GOLD[i.tier] * (.7 + .6 * (i.q ?? .5)));
 export function statsOf(gear) {
   const t = { dmg: 0, hp: 0, spd: 0, cool: 0, leech: 0, gold: 0 }; let tiers = 0;
-  for (const g of gear) if (g) { tiers += g.tier; for (const l of lines(g)) t[l.key] += l.v; }
+  for (const g of gear) if (g && !g.j) { tiers += g.tier; for (const l of lines(g)) t[l.key] += l.v; }
   for (const k in t) t[k] = Math.min(CAPS[k], t[k]);
   return { dmg: 1 + t.dmg, hp: t.hp, spd: 1 + t.spd, cool: 1 - t.cool, gold: 1 + t.gold, leech: t.leech, tiers };
 }
@@ -172,7 +230,7 @@ export function totals(cls, gear) {
 }
 // Wearing `it` instead of what is in that slot. verdict: up, down, same, mix (a trade, or a different kind of weapon), other (another class), sealed
 export function compare(cls, gear, it) {
-  if (it.sealed) return { verdict: 'sealed', rows: [] }; if (!fits(it, cls)) return { verdict: 'other', rows: [] };
+  if (it.sealed) return { verdict: 'sealed', rows: [] }; if (!fits(it, cls)) return { verdict: 'other', rows: [] }; if (it.j) { const on = gear[placeFor(gear, it)]; return { rows: [], verdict: !on ? 'up' : on.j === it.j ? 'same' : 'mix' }; }
   const next = [...gear]; next[it.slot] = it; const a = totals(cls, gear), b = totals(cls, next), rows = a.map((x, i) => ({ label: x.label, from: x.text, to: b[i].text, up: b[i].v > x.v })).filter(r => r.from !== r.to);
   const up = rows.some(r => r.up), down = rows.some(r => !r.up); return { rows, verdict: it.slot === 0 && gear[0]?.w !== it.w ? 'mix' : up && down ? 'mix' : up ? 'up' : down ? 'down' : 'same' };
 }
@@ -242,5 +300,6 @@ export const MOBS = {
   weeper:   { name: 'Weeping taper', hp: 85,   speed: 0,   r: 8,  gold: 15,  cd: 1.5, dmg: 9,  wake: 150 }, // rooted, throws curling rings
   chandler: { name: 'The Chandler',  hp: 1050, speed: 30,  r: 13, gold: 220, cd: 0.1, dmg: 10, wake: 75, boss: 1 },
   skull:  { name: 'Skull',        hp: 26,  speed: 0,  r: 5,  gold: 0,  cd: 0.6,  dmg: 5, wake: 170 },
+  double: { name: 'Paper double', hp: 50, speed: 0,  r: 6,  gold: 0,  cd: .4,  dmg: 6, wake: 170 },
   bone:   { name: 'Bone wall',    hp: 30,  speed: 0,  r: 6,  gold: 0,  cd: 9,   dmg: 0,  wake: 0 },
 };

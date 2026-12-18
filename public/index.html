@@ -61,6 +61,8 @@ input[type=text]{background:#fff8e6;border:2px solid var(--ink);padding:8px 10px
 #bar{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:8px;align-items:flex-end;max-width:calc(100vw - 16px)}
 #hp{width:min(310px,40vw)}#hpt{display:flex;justify-content:space-between}.track{height:18px;background:#2b1219;border:2px solid #0c060a}#hpf{height:100%;background:var(--ember)}
 #gear{display:flex;gap:4px;margin-top:5px;font-size:17px}#gear span{flex:1 1 auto;white-space:nowrap;padding:1px 5px!important;text-align:center;background:#1c1119cc;padding:1px 0}
+#jewels{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:17px}#jewels:empty{display:none}#jewels span{flex:1 1 auto;white-space:nowrap;text-align:center;background:#1c1119cc;padding:1px 5px;color:#ff9be4}#jewels canvas{width:16px;height:16px;image-rendering:pixelated;vertical-align:-3px;margin-right:4px}
+.it.r4{border-color:#d94fb4;background:#4a2444}.c4{color:#9c1f7c}.kind{font-size:18px;opacity:.75}.cost{color:#a32616}#trial{background:#f3d3ea;padding:8px 12px;margin:0 0 12px;font-size:19px;line-height:1.15}
 .t1{color:#cfd6d2}.t2{color:#7fd0ff}.t3{color:#ffcf4a}
 .ab{position:relative;width:62px;height:62px;background:#2c1b24;border:2px solid #0c060a;color:var(--wax);font-size:17px;line-height:1.05;padding:20px 2px 2px;overflow:hidden}
 .ab b{position:absolute;top:1px;left:6px;font-size:21px}.ab i{position:absolute;inset:auto 0 0 0;background:#000000a8;height:0}.ab.ready{background:#5a2a24}
@@ -76,12 +78,13 @@ body.pad{cursor:none}body.pad .it:focus,body.pad button:focus,body.pad input:foc
  <div id="top"><div id="clock">4:00</div><div id="note"></div></div>
  <canvas id="mini" width="128" height="128"></canvas><div id="left"></div>
  <div id="gets"></div>
- <div id="bar"><div id="hp"><div id="hpt"><span id="hpn"></span><span id="gold"></span></div><div class="track"><div id="hpf"></div></div><div id="gear"></div></div>
+ <div id="bar"><div id="hp"><div id="hpt"><span id="hpn"></span><span id="gold"></span></div><div class="track"><div id="hpf"></div></div><div id="gear"></div><div id="jewels"></div></div>
  <button class="ab" id="bQ"><b>Q</b><span></span><i></i></button><button class="ab" id="bE"><b>E</b><span></span><i></i></button><button class="ab" id="bF"><b>F</b><span></span><i></i></button><button class="ab ready" id="bB"><b>Tab</b><span>Bag</span><i></i></button></div>
 </div>
 <main id="menu"><section class="panel">
  <header class="top"><h1>Wickfall</h1><p class="lead">Loot, fight, and get out before the dark closes in. Die and you lose what you carried.</p></header>
  <div id="net" hidden><label>Name <input type="text" id="name" maxlength="14" placeholder="Stranger"></label><label>Room <input type="text" id="room" maxlength="12" placeholder="anyone"></label><label>Squad <input type="text" id="squad" maxlength="12" placeholder="on your own"></label><p id="nethelp">Same room, same raid. Same squad, same side, up to three. <a href="?solo">Practice solo</a></p><p id="neterr" role="status"></p></div>
+ <p id="trial" hidden>The vault: one of every necklace, ring and super rare weapon, for each class. Try anything. Nothing here is saved, and your own stash is untouched.</p>
  <div class="cls" id="cls"></div>
  <div class="tabs"><button class="opt" id="tSkills">Skills</button><button class="opt" id="tGear">Gear and stash</button><button class="opt" id="tControls">Controls</button></div>
  <div id="pSkills"><div id="who"></div><div class="kit" id="kit"></div><h3>Passives <small id="pn"></small></h3><div class="perks" id="perks"></div></div>

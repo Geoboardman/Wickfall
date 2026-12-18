@@ -48,6 +48,12 @@ A piece is `{ slot, tier, q, mod, mq, w, sealed }`. `q` and `mq` are roll qualit
 
 The client sends buttons and bag commands, and receives a snapshot of what that player can see. It never changes game state itself. Keep new features inside `sim.js` and online play stays a hosting job.
 
+## Trying rare pieces
+
+Add `?vault` to the address (with no server, `?vault` on the hosted page works too) to play with one of every necklace, ring and super rare weapon. Nothing there is saved.
+
+`node tools/powers.js 70 piper` plays bot raids with and without each special piece, to find ones that are too strong or too weak. Necklaces and rings live in `JEWELS`, super rare weapons in `WEAPONS` (marked `legend`), and how often they drop in `TREASURE`, all in `shared/config.js`.
+
 ## Playing with friends
 
 `npm start` prints the addresses to use.
