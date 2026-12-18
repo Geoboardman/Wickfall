@@ -35,6 +35,8 @@ A piece is `{ slot, tier, q, mod, mq, w, sealed }`. `q` and `mq` are roll qualit
 
 ## Squads
 
+`SQUAD` sets how raids scale: how many squads, how tough monsters are, and each member's share of loot. The map stays the same size. In a squad, drops carry `own` and only that player can see or take them. Anything a player drops is open to everyone.
+
 `GUTTER` controls going down and being relit: time left, how long a relight takes, and how many chances you get. Solo players die outright.
 
 ## Rule that keeps multiplayer possible

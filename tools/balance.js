@@ -6,7 +6,7 @@ const why = {}, K = {}; let len = 0, peak = 0; const t0 = Date.now();
 const arm = c => { const w = [...weaponsFor(c), null][Math.random() * 4 | 0]; return [w && { slot: 0, tier: 1, mod: '', w }]; }, A = {};
 const pairs = [[0, 1], [2, 3], [0, 2], [1, 3], [0, 3], [1, 2]];
 for (let g = 0; g < N; g++) {
-  const r = new Room({ seed: 1000 + g, seats: Array.from({ length: RAID.size }, (_, i) => ({ gear: arm(CLASS_IDS[(g + i) % 6]), name: 'b' + i, cls: CLASS_IDS[(g + i) % 6], team: i + 1, bot: true, sk: [i % 2 ? 'x' : 'q', 'e'], perks: pairs[Math.random() * 6 | 0].map(j => Object.keys(PERKS[CLASS_IDS[(g + i) % 6]])[j]) })) });
+  const r = new Room({ seed: 1000 + g, seats: Array.from({ length: 8 }, (_, i) => ({ gear: arm(CLASS_IDS[(g + i) % 6]), name: 'b' + i, cls: CLASS_IDS[(g + i) % 6], team: i + 1, bot: true, sk: [i % 2 ? 'x' : 'q', 'e'], perks: pairs[Math.random() * 6 | 0].map(j => Object.keys(PERKS[CLASS_IDS[(g + i) % 6]])[j]) })) });
   const seatsW = new Map([...r.players.values()].map(p => [p.id, p.gear[0]?.w]));
   while (!r.over) { r.tick(); peak = Math.max(peak, r.bullets.size); }
   len += r.k / TICK;

@@ -18,7 +18,6 @@ export const RAID = {
 // Floor 2 changes these rules and keeps the rest. It starts when the first player climbs down a well.
 export const DEEP = {
   length: 180, flueFirst: 50, flueEvery: 30, gutterStart: 25, gutterDps: [5, 16],
-  rivals: 5,            // delvers already down there, in Fine gear
   low: .25, seal: .65,  // no gear rolls below `low`, and more Relics are sealed
   gift: 1,              // draughts you get for going down
 };
@@ -27,6 +26,16 @@ export const WELLS = { count: 2, close: 25 }; // wells open with the first flue 
 export const rulesFor = floor => floor === 2 ? { ...RAID, ...DEEP } : RAID;
 
 // Squads only: at zero health you gutter instead of dying, if a teammate on your floor is still standing.
+// Raids scale with squad size (1, 2 or 3) by changing who is in them, not the map.
+// These team counts give every size about the same number of rival teams met, and about the same time to the first one.
+export const SQUAD = {
+  teams: [0, 8, 5, 4],            // squads in a raid
+  rivals: [0, 5, 3, 2],           // squads already waiting in the Deep
+  tough: [0, 1, 1.3, 1.55],       // monster health
+  boss: [0, 1, 1.6, 2.2],         // boss health
+  range: 260,                     // how close you must be to share in a chest or a kill, about one screen
+  share: n => n > 1 ? SQUAD.teams[n] / SQUAD.teams[1] : 1, // fewer squads split the same dungeon, so each member's cut is smaller
+};
 export const GUTTER = {
   time: [20, 10],   // seconds before you burn out, first and second time. After that you die outright
   hold: 3,          // seconds a teammate must stand beside you

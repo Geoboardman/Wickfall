@@ -1,7 +1,7 @@
 // PARKED: online play. Works with bare loadouts; stash and shop are browser-only for now.
 // Static files, lobbies and raids. Players send buttons only; everything else is decided here.
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { WebSocketServer } from 'ws';
-import { Room } from '../shared/sim.js'; import { CLASSES, CLASS_IDS, RAID, TICK } from '../shared/config.js';
+import { Room } from '../shared/sim.js'; import { CLASSES, CLASS_IDS, SQUAD, TICK } from '../shared/config.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), PORT = +process.env.PORT || 8080, WAIT = +process.env.LOBBY_SECONDS || 20, LAG = +process.env.FAKE_LAG || 0;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png' };
 const NAMES = ['Osric', 'Maud', 'Tibb', 'Hesper', 'Corvin', 'Wren', 'Aldous', 'Nettle', 'Piers', 'Sable', 'Godwin', 'Ivo'];
@@ -36,7 +36,7 @@ function handle(c, m) {
   c.token = m.token; c.name = clean(m.name, 14) || 'Stranger'; c.cls = Object.hasOwn(CLASSES, m.cls) ? m.cls : CLASS_IDS[0]; c.squad = clean(m.squad, 12).toLowerCase(); c.sk = Array.isArray(m.sk) && m.sk.length === 2 && m.sk[0] !== m.sk[1] && m.sk.every(k => ['q', 'e', 'x'].includes(k)) ? m.sk : ['q', 'e']; c.perks = Array.isArray(m.perks) ? [...new Set(m.perks.map(String))] : [];
   send(c, { t: 'bank', bank: profile(c.token) });
   const code = clean(m.room, 12).toLowerCase(); let l = lobbies.get(code); if (!l) lobbies.set(code, l = { code, who: [], left: WAIT });
-  c.lobby = l; l.who.push(c); tell(l); if (l.who.length >= RAID.size) launch(l);
+  c.lobby = l; l.who.push(c); tell(l); if (l.who.length >= 12) launch(l);
 }
 const tell = l => { for (const c of l.who) send(c, { t: 'lobby', in: l.left, who: l.who.map(x => [x.name, x.cls, x.squad]) }); };
 setInterval(() => { for (const l of lobbies.values()) { if (!l.who.length) { lobbies.delete(l.code); continue; } if (--l.left <= 0) launch(l); else tell(l); } }, 1000);
@@ -50,7 +50,8 @@ function launch(l) {
     return { name: c.name, cls: c.cls, team: tm, sk: c.sk, perks: c.perks, key: c };
   });
   const size = Math.max(1, ...squads.filter(Boolean)), names = [...NAMES].sort(() => Math.random() - .5); // bots squad up to match the biggest human squad
-  for (let i = 0; seats.length < RAID.size; i++) { if (i % size === 0 && i) next++; seats.push({ name: names[i], cls: CLASS_IDS[Math.random() * 6 | 0], team: next, bot: true }); }
+  const want = SQUAD.teams[size], have = new Set(seats.map(s => s.team)).size;
+  for (let i = 0; i < (want - have) * size; i++) { if (i % size === 0 && i) next++; seats.push({ name: names[i % 12], cls: CLASS_IDS[Math.random() * 6 | 0], team: next, bot: true }); }
   const room = new Room({ seed: Math.random() * 2 ** 31 | 0, seats }), raid = { room, who: new Set(l.who) }; live.add(raid);
   for (const p of room.players.values()) if (p.key) { const c = p.key; c.id = p.id; c.lobby = null; c.raid = raid; send(c, room.hello(p.id)); }
 }

@@ -1,4 +1,4 @@
-import { TICK, DT, TILE, MAP, RAID, MOBS, FLOORS, rulesFor, BTN, CLASSES, CLASS_IDS, SLOTS, TIERS, TIER_GOLD, PERKS, MODS, BAG, itemName, itemText, worth, WEAPONS, fits, fireOf, makeGear, lines, compare, totals, statsOf, starred, STAR, SEAL } from '/shared/config.js';
+import { TICK, DT, TILE, MAP, RAID, SQUAD, MOBS, FLOORS, rulesFor, BTN, CLASSES, CLASS_IDS, SLOTS, TIERS, TIER_GOLD, PERKS, MODS, BAG, itemName, itemText, worth, WEAPONS, fits, fireOf, makeGear, lines, compare, totals, statsOf, starred, STAR, SEAL } from '/shared/config.js';
 import { loadProfile, act, buySpace, clearHaul, enter, settle, cap, nextCost, SCRAP, IMPROVE, STASH } from '/shared/stash.js';
 import { makeMap, movePlayer, stepBullet, solid, los } from '/shared/map.js';
 import { Room } from '/shared/sim.js';
@@ -63,7 +63,7 @@ class Game {
     this.pred = p; this.prev ||= { x: p.x, y: p.y };
   }
   event(e) {
-    const [t, a, b, c, d, f] = e; if (t === 'get' && typeof a === 'object') return this.found(a, c);
+    const [t, a, b, c, d, f] = e; if (t === 'get' && typeof a === 'object') return this.found(a, c); if (t === 'gift') { this.say = `${a} left you a ${itemName(b)}`; this.sayT = 5; play('gear', .5); return; }
     if (t === 'hit') { this.puff(a, b, '#ffd9c0', 5); const was = this.nums.find(q => q.t < .25 && q.f === f && Math.hypot(q.ox - a, q.oy - b) < 16); if (was && (d === this.id || f === this.id)) { was.v += c; was.t = 0; was.ox = a; was.oy = b; } else if (d === this.id || f === this.id) this.nums.push({ f, ox: a, oy: b,  x: a - 3 + Math.random() * 6, y: b - 12, v: c, t: 0, c: f === this.id ? '#ff6b6b' : '#fff3c9' }); if (f) this.flash.set(f, 4); if (f === this.id) { this.shake = Math.min(6, 2 + c / 5); this.hurtT = 8; rumble(120, Math.min(1, .25 + c / 30)); this.sfx('hurt', a, b); } else if (d === this.id) this.sfx('hit', a, b); }
     if (t === 'pop') { this.puff(a, b, c === 'bone' || c === 'skull' ? '#e9e2c9' : '#8658a8', 14); this.sfx('pop', a, b); }
     if (t === 'death') { this.puff(a, b, CLASSES[c].color, 34); this.ring(a, b, 34, CLASSES[c].color); this.sfx('death', a, b); }
@@ -225,7 +225,7 @@ class Game {
     for (const f of this.feed) f.t -= dt; this.feed = this.feed.filter(f => f.t > 0); set('feed', this.feed.map(f => f.s).join('\n')); $('feed').style.whiteSpace = 'pre'; for (const f of this.gets) f.t -= dt; this.gets = this.gets.filter(f => f.t > 0); const gs = this.gets.map(f => f.s).join('|'); if (gs !== this.gs) { this.gs = gs; $('gets').replaceChildren(...this.gets.map(f => { const d = document.createElement('div'); d.className = 't' + f.c; d.textContent = f.s; return d; })); }
     const m = $('mini').getContext('2d'); m.imageSmoothingEnabled = false; m.clearRect(0, 0, 128, 128); m.drawImage(this.mini, 0, 0, 128, 128); const q = 2 / TILE; m.fillStyle = '#7a2fa866'; m.beginPath(); m.rect(0, 0, 128, 128); m.arc(z[0] * q, z[1] * q, z[2] * q, 0, TAU, true); m.fill('evenodd');
     const dot = (X, Y, col, s = 4) => { m.fillStyle = '#14060e'; m.fillRect(X * q - s / 2 - 1, Y * q - s / 2 - 1, s + 2, s + 2); m.fillStyle = col; m.fillRect(X * q - s / 2, Y * q - s / 2, s, s); };
-    for (const h of this.chests) if (this.seen.has(h[0]) && !L.c.includes(h[0])) dot(h[1], h[2], '#c98a2e', 2); for (const f of L.f) if (f[3] < 2) dot(f[1], f[2], Math.sin(performance.now() / 150) > 0 ? '#fff6cf' : '#ffcf4a', 5); for (const w of L.w || []) dot(w[1], w[2], '#6fd6c4', 5); for (const p of L.p) { const ours = this.roster.get(p[0]).team === this.self.team; dot(p[1], p[2], !ours ? '#ff4f6a' : p[9] ? (Math.sin(performance.now() / 110) > 0 ? '#ff5a3a' : '#ffe07a') : '#7fd08a', p[9] && ours ? 6 : 3); } dot(me.x, me.y, '#fff', 4);
+    for (const h of this.chests) if (this.seen.has(h[0]) && !L.c.includes(h[0])) dot(h[1], h[2], '#c98a2e', 2); for (const f of L.f) if (f[3] < 2) dot(f[1], f[2], Math.sin(performance.now() / 150) > 0 ? '#fff6cf' : '#ffcf4a', 5); for (const i of L.i) if (i[9] && i[1] === 'gear') dot(i[2], i[3], '#8fd8ff', 3); for (const w of L.w || []) dot(w[1], w[2], '#6fd6c4', 5); for (const p of L.p) { const ours = this.roster.get(p[0]).team === this.self.team; dot(p[1], p[2], !ours ? '#ff4f6a' : p[9] ? (Math.sin(performance.now() / 110) > 0 ? '#ff5a3a' : '#ffe07a') : '#7fd08a', p[9] && ours ? 6 : 3); } dot(me.x, me.y, '#fff', 4);
   }
 }
 
@@ -317,7 +317,7 @@ function home() { game?.link.close(); show('menu'); menu(); if (sel) $('acts').s
 function begin(link) { game?.link.close(); game = new Game(link, false); game.onEnd = finish; game.lost = () => { if (!game.done) { home(); $('neterr').textContent = 'Connection lost. A bot took over your character.'; } }; show('hud'); }
 function solo() {
   wake(); mode = 'solo'; sel = null; const gear = enter(P, pick); save();
-  const trio = $('trio').checked, n = trio ? 9 : RAID.size, names = [...BOT_NAMES].sort(() => Math.random() - .5), others = CLASS_IDS.filter(c => c !== pick).sort(() => Math.random() - .5);
+  const trio = $('trio').checked, n = trio ? SQUAD.teams[3] * 3 : SQUAD.teams[1], names = [...BOT_NAMES].sort(() => Math.random() - .5), others = CLASS_IDS.filter(c => c !== pick).sort(() => Math.random() - .5);
   const seats = Array.from({ length: n }, (_, i) => i ? { name: names[i], cls: others[i % 5], team: trio ? (i / 3 | 0) + 1 : i + 1, bot: true, sk: [Math.random() < .4 ? 'x' : 'q', 'e'], perks: Object.keys(PERKS[others[i % 5]]).sort(() => Math.random() - .5).slice(0, 2), gear: Math.random() < .6 ? [(() => { let w; do w = makeGear(Math.random, 1, others[i % 5], 0); while (!fits(w, others[i % 5])); return w; })()] : [] } : { name: 'You', cls: pick, team: 1, sk: loadout(pick), perks: me().perks, gear });
   begin(new LocalLink(seats));
 }

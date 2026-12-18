@@ -1,5 +1,5 @@
 // Authoritative raid simulation. No DOM, no network: the server, the solo page and the balance tool all run this file.
-import { PVP, GUTTER, TICK, DT, TILE, MAP,  BTN, HITBOX, SIGHT, TIER_GOLD, CLASSES, MOBS, MODS, DEEP, WELLS, FLOORS, rulesFor, CLASS_IDS, PERKS, BAG, statsOf, worth, fits, fireOf, makeGear, compare, starred, SEAL } from './config.js';
+import { PVP, GUTTER, SQUAD, TICK, DT, TILE, MAP,  BTN, HITBOX, SIGHT, TIER_GOLD, CLASSES, MOBS, MODS, DEEP, WELLS, FLOORS, rulesFor, CLASS_IDS, PERKS, BAG, statsOf, worth, fits, fireOf, makeGear, compare, starred, SEAL } from './config.js';
 import { makeMap, rng, movePlayer, slide, los, solid, blocked, field, stepBullet, tileAt } from './map.js';
 import { botInput } from './bot.js';
 
@@ -13,7 +13,8 @@ const veil = i => i?.sealed ? { slot: i.slot, tier: i.tier, sealed: 1 } : i;
 const has = (p, id) => p.perks?.includes(id);
 
 export class Room {
-  constructor({ seed = 1, seats, floor = 1, top = null }) {
+  constructor({ seed = 1, seats, floor = 1, top = null, size = 0 }) {
+    const count = {}; for (const s of seats) count[s.team] = (count[s.team] || 0) + 1; this.squads = count; this.size = size || Math.min(3, Math.max(1, ...Object.values(count)));
     this.floor = floor; this.rules = rulesFor(floor); this.top = top; this.deep = null; this.wells = [];
     this.seed = seed; this.map = makeMap(seed, floor); this.R = rng(seed ^ 0x5bd1e995);
     this.k = 0; this.nid = floor === 1 ? 1 : 1e6; // ids never clash between floors
@@ -56,7 +57,7 @@ export class Room {
   }
   addPlayer(s, r, i) {
     const c = CLASSES[s.cls], p = {
-      id: this.id(), name: s.name, cls: s.cls, team: s.team, bot: !!s.bot, wire: !s.bot, key: s.key, sk: s.sk || ['q', 'e'], perks: (s.perks || []).filter(k => Object.hasOwn(PERKS[s.cls], k)).slice(0, 2),
+      id: this.id(), name: s.name, cls: s.cls, team: s.team, bot: !!s.bot, wire: !s.bot, key: s.key, sq: Math.min(3, this.squads[s.team] || 1), gift: null, sk: s.sk || ['q', 'e'], perks: (s.perks || []).filter(k => Object.hasOwn(PERKS[s.cls], k)).slice(0, 2),
       x: (r.cx + .5) * TILE + (i % 2) * 14, y: (r.cy + .5) * TILE + (i >> 1) * 14, a: 0, dt: 0, dx: 0, dy: 0, sp: c.speed,
       gear: [0, 1, 2, 3].map(i => s.gear?.[i] && fits(s.gear[i], s.cls) ? s.gear[i] : null), bag: [], gold: 0, dr: this.rules.draughts, xQ: 1, xE: 1, cF: 0, cQ: 0, cE: 0, stance: 0, stealth: 0, bonus: 0, spiral: 0, snare: 0, ram: null,
       ch: 0, pb: 0, drink: 0, hold: 0, holdOn: 0, safe: T(3), q: [], bud: 0, ack: 0, down: 0, downMax: 0, downs: 0, relit: 0, downBy: null, kills: 0, dealt: 0, still: 0, combo: 0, nt: 0, march: 0, deep: 0, alive: true, out: { b: [], d: [], e: [] }, known: new Set(), bs: {},
@@ -65,7 +66,7 @@ export class Room {
     this.refit(p); p.hp = p.max; this.players.set(p.id, p); return p;
   }
   refit(p) { p.st = statsOf(p.gear); p.fire = fireOf(p.cls, p.gear); p.ch = 0; const f = p.max ? p.hp / p.max : 1; p.max = CLASSES[p.cls].hp + p.st.hp; p.hp = f * p.max; } // keeps the same share of health, so swapping plates is not a heal
-  addMob(k, x, y, team = 0, o = {}) { const c = MOBS[k], m = { id: this.id(), k, x, y, hx: x, hy: y, hp: c.hp, max: c.hp, r: c.r, team, t: Math.floor(this.rnd(0, 40)), a: 0, awake: 0, ttl: 0, vx: 0, vy: 0, ...o }; this.mobs.set(m.id, m); return m; }
+  addMob(k, x, y, team = 0, o = {}) { const c = MOBS[k], hp = team ? c.hp : Math.round(c.hp * (c.boss ? SQUAD.boss : SQUAD.tough)[this.size]), m = { id: this.id(), k, x, y, hx: x, hy: y, hp, max: hp, r: c.r, team, t: Math.floor(this.rnd(0, 40)), a: 0, awake: 0, ttl: 0, vx: 0, vy: 0, ...o }; this.mobs.set(m.id, m); return m; }
 
   // ---- messages -------------------------------------------------------
   emit(x, y, e, all) { for (const p of this.players.values()) if (p.wire && (all || Math.hypot(p.x - x, p.y - y) < 420)) p.out.e.push(e); }
@@ -104,7 +105,7 @@ export class Room {
       if (v.hp <= 0 && this.mobs.delete(v.id)) {
         this.emit(v.x, v.y, ['pop', r1(v.x), r1(v.y), v.k]);
         if (v.k === 'tallow') for (const o of [-1, 1]) { const q = this.nearFloor(v.x + o * 9, v.y); this.addMob('droplet', q.x, q.y, 0, { awake: T(6) }); }
-        if (v.team === 0) { this.dropMob(v, by?.cls); if (mine) this.onKill(by); }
+        if (v.team === 0) { this.dropMob(v, by?.perks ? by : null); if (mine) this.onKill(by); }
       }
       return;
     }
@@ -161,6 +162,7 @@ export class Room {
     this.finish(p, { out: false, by: name, boss });
   }
   finish(p, r) {
+    this.release(p);
     const items = [...p.gear, ...p.bag].filter(Boolean), value = r.out ? p.gold + items.reduce((s, i) => s + worth(i), 0) : 0;
     const res = { id: p.id, name: p.name, cls: p.cls, team: p.team, bot: p.bot, out: r.out, by: r.by, byCls: r.boss?.cls, value, gold: r.out ? p.gold : 0, loot: r.out ? items : [], worn: r.out ? [...p.gear] : [], bagged: r.out ? [...p.bag] : [], lost: r.out ? 0 : p.gold, lostItems: r.out ? 0 : items.length, kills: p.kills, dealt: Math.round(p.dealt), time: Math.round((this.k + (p.t0 || 0)) / TICK), floor: this.floor };
     this.results.push(res); p.result = res; p.alive = false;
@@ -169,12 +171,39 @@ export class Room {
   nearFloor(x, y) { for (let r = 4; r < 40; r += 4) for (let a = 0; a < TAU; a += .6) { const nx = x + Math.cos(a) * r, ny = y + Math.sin(a) * r; if (!blocked(this.map, nx, ny, 4)) return { x: nx, y: ny }; } return { x, y }; }
   rollGear(depth, cls) { const r = this.R(), tier = depth === 5 ? (r < .7 ? 3 : 2) : depth === 4 ? (r < .22 ? 3 : r < .78 ? 2 : 1) : depth >= 3 ? (r < .45 ? 3 : 2) : depth === 2 ? (r < .1 ? 3 : r < .5 ? 2 : 1) : depth === 1 ? (r < .25 ? 2 : 1) : r < .08 ? 2 : 1; return this.gear(tier, cls); }
   gear(tier, cls, slot, sealed = tier === 3 && this.R() < (this.rules.seal ?? SEAL.chance)) { return { k: 'gear', ...makeGear(() => this.R(), tier, cls, slot, sealed, this.rules.low) }; }
-  dropMob(m, cls) {
-    const c = MOBS[m.k], at = () => [m.x + this.rnd(-10, 10), m.y + this.rnd(-10, 10)];
-    this.drop(...at(), { k: 'gold', v: Math.round(c.gold * this.rnd(.7, 1.4)) });
-    if (c.boss) { for (let i = 0; i < (this.floor === 2 ? 4 : 3); i++) this.drop(m.x + this.rnd(-24, 24), m.y + this.rnd(-24, 24), this.gear(3, cls, i ? undefined : 0, i === 1 || (this.floor === 2 && i === 2))); this.emit(0, 0, ['say', `${c.name} has fallen`], true); }
-    else if (m.k !== 'droplet' && this.R() < (this.floor === 2 ? .22 : .14)) this.drop(...at(), this.rollGear(this.floor === 2 ? 4 : 1, cls)); else if (this.R() < .12) this.drop(...at(), { k: 'draught' });
+  // ---- who gets what ---------------------------------------------------
+  // Solo: loot lands on the floor for anyone. Squads: every member nearby gets their own, and only they can see it.
+  sharers(p, x, y) { return [...this.players.values()].filter(q => q === p || (q.alive && q.team === p.team && Math.hypot(q.x - x, q.y - y) < SQUAD.range)); }
+  pay(q, v) { v = Math.max(1, Math.round(v * q.st.gold)); q.gold += v; q.out.e.push(['get', `+${v} gold`, 0]); }
+  spoils(p, x, y, spread, gold, roll) { // roll(q) -> that person's items
+    const at = () => [x + this.rnd(-spread, spread), y + this.rnd(-spread * .4, spread)];
+    if (!p || p.sq === 1) { this.drop(...at(), { k: 'gold', v: Math.round(gold) }); for (const i of roll(p, 1)) this.drop(...at(), i); return; }
+    const cut = SQUAD.share(p.sq); for (const q of this.sharers(p, x, y)) { this.pay(q, gold * cut); for (const i of roll(q, cut)) this.drop(...at(), { ...i, own: q.id }); }
   }
+  dropMob(m, p) {
+    const c = MOBS[m.k], deep = this.floor === 2;
+    this.spoils(p, m.x, m.y, c.boss ? 24 : 10, c.gold * this.rnd(.7, 1.4), (q, cut) => {
+      if (c.boss) { const n = deep ? 4 : 3, shut = deep ? 2 : 1, list = []; for (let i = 0; i < n; i++) if (i === 0 || this.R() < (n * cut - 1) / (n - 1)) list.push(this.gear(3, q?.cls, i === 1 ? 0 : undefined, i < shut)); return list; }
+      if (m.k !== 'droplet' && this.R() < (deep ? .22 : .14) * cut) return [this.rollGear(deep ? 4 : 1, q?.cls)];
+      return this.R() < .12 * cut ? [{ k: 'draught' }] : [];
+    });
+    if (c.boss) this.emit(0, 0, ['say', `${c.name} has fallen`], true);
+  }
+  // May this player take this item? Bots on a person's squad leave anything that person could use.
+  wants(p, i) {
+    if (i.own && i.own !== p.id) return false; if (!p.bot || i.own === p.id) return true;
+    const you = [...this.players.values()].find(q => q.alive && !q.bot && q.team === p.team); if (!you) return true;
+    if (i.k === 'draught') return p.dr < 1; if (i.k === 'gold') return true; if (i.sealed) return false;
+    return compare(p.cls, p.gear, i).verdict === 'up' && (i.from === you.id || !this.suits(you, i));
+  }
+  suits(q, i) { const v = compare(q.cls, q.gear, i).verdict; return v === 'up' || (v === 'mix' && !!i.w && i.tier > (q.gear[0]?.tier || 0)); }
+  // Bots hand over what suits you: it lands beside you, for you alone
+  hand(p) {
+    const you = p.gift && this.players.get(p.gift.to), at = p.gift ? p.bag.indexOf(p.gift.it) : -1; if (at < 0 || !you?.alive) { p.gift = null; return; }
+    if (you.down || Math.hypot(you.x - p.x, you.y - p.y) > 70 || !los(this.map, p.x, p.y, you.x, you.y)) return;
+    const it = p.bag.splice(at, 1)[0], t = Math.atan2(p.y - you.y, p.x - you.x); p.gift = null; this.drop(you.x + Math.cos(t) * 20, you.y + Math.sin(t) * 20, { ...it, k: 'gear', own: you.id }); you.out.e.push(['gift', p.name, veil(it)]);
+  }
+  release(p) { for (const i of this.items.values()) if (i.own === p.id) delete i.own; } // gone: what they left is anyone's
 
   // ---- players --------------------------------------------------------
   input(id, inp) {
@@ -277,7 +306,7 @@ export class Room {
   command(id, m) {
     if (!this.players.has(id)) return this.deep?.command(id, m);
     const p = this.players.get(id); if (!p?.alive || p.down) return; const it = p.bag[m.i], w = p.gear[m.s];
-    const toss = i => this.drop(p.x + Math.cos(p.a) * 22, p.y + Math.sin(p.a) * 22, { ...i, k: 'gear' });
+    const toss = i => this.drop(p.x + Math.cos(p.a) * 22, p.y + Math.sin(p.a) * 22, { ...i, k: 'gear', from: p.id });
     if (m.c === 'equip' && it && fits(it, p.cls)) { const old = p.gear[it.slot]; p.gear[it.slot] = it; old ? p.bag[m.i] = old : p.bag.splice(m.i, 1); this.refit(p); }
     if (m.c === 'drop' && it) { p.bag.splice(m.i, 1); toss(it); }
     if (m.c === 'stow' && w && p.bag.length < BAG) { p.gear[m.s] = null; p.bag.push(w); this.refit(p); }
@@ -296,11 +325,14 @@ export class Room {
     }
     if (Math.hypot(p.x - this.zone.x, p.y - this.zone.y) > this.zone.r) { const t = this.k / T(this.rules.length), d = this.rules.gutterDps; if (this.k % 10 === 0) this.hurt(p, (d[0] + (d[1] - d[0]) * t) / 3, null, 'the Gutter'); if (!p.alive) return; }
     // pick up
-    for (const i of this.items.values()) if (Math.hypot(i.x - p.x, i.y - p.y) < 12) {
+    for (const i of this.items.values()) if (Math.hypot(i.x - p.x, i.y - p.y) < 12 && this.wants(p, i)) {
       if (i.k === 'draught') { if (p.dr >= 4) continue; p.dr++; p.out.e.push(['get', 'Draught', 0]); }
-      if (i.k === 'gold') { const v = Math.round(i.v * p.st.gold); p.gold += v; p.out.e.push(['get', `+${v} gold`, 0]); }
+      if (i.k === 'gold') { const all = p.sq > 1 ? this.sharers(p, p.x, p.y) : [p]; for (const q of all) this.pay(q, i.v / all.length); }
       if (i.k === 'gear') {
-        const { id: _, x: _x, y: _y, k: _k, ...it } = i, use = fits(i, p.cls), old = p.gear[i.slot];
+        if (p.bot && !p.gift && i.own === p.id && !i.sealed && p.bag.length < BAG) { // would a squadmate get more from this?
+          const you = [...this.players.values()].find(q => q.alive && !q.bot && q.team === p.team); if (you && this.suits(you, i)) { const { id, x, y, k, own, from, ...it } = i; p.bag.push(it); p.gift = { it, to: you.id }; this.items.delete(i.id); continue; }
+        }
+        const { id: _, x: _x, y: _y, k: _k, own: _o, from: _f, ...it } = i, use = fits(i, p.cls), old = p.gear[i.slot];
         if (use && (!old || (p.bot && i.tier > old.tier))) { p.gear[i.slot] = it; this.refit(p); p.out.e.push(['get', it, i.tier, 1]); }
         else if (p.bot && !(it.sealed && p.bag.length < BAG)) p.gold += worth(it) >> 1;
         else if (p.bag.length < BAG) { p.bag.push(it); p.out.e.push(['get', veil(it), i.tier]); }
@@ -320,8 +352,8 @@ export class Room {
       if (fl) { if (!fl.by) { fl.by = p.team; fl.die = this.k + T(8); } this.emit(0, 0, ['feed', p.name, '', p.cls, ''], true); this.emit(p.x, p.y, ['rise', r1(p.x), r1(p.y), p.cls]); this.finish(p, { out: true }); }
       else {
         ch.open = 1; this.emit(ch.x, ch.y, ['sfx', 'chest', r1(ch.x), r1(ch.y)]);
-        const at = () => [ch.x + this.rnd(-13, 13), ch.y + this.rnd(6, 16)];
-        this.drop(...at(), { k: 'gold', v: Math.round(this.rnd(8, 16) * (1 + ch.depth)) }); this.drop(...at(), this.rollGear(ch.depth, p.cls)); if (this.R() < .3) this.drop(...at(), { k: 'draught' });
+this.spoils(p, ch.x, ch.y + 8, 13, this.rnd(8, 16) * (1 + ch.depth), (q, cut) => { // in a squad a chest may hold a drink for you instead of gear
+          if (this.R() < Math.min(1, cut * 1.15)) return this.R() < .3 * cut ? [this.rollGear(ch.depth, q.cls), { k: 'draught' }] : [this.rollGear(ch.depth, q.cls)]; return this.R() < .5 ? [{ k: 'draught' }] : []; });
       }
     }
   }
@@ -329,10 +361,10 @@ export class Room {
   // ---- going down ----------------------------------------------------
   descend(p) {
     this.emit(0, 0, ['feed', p.name, '', p.cls, 'down'], true); this.emit(p.x, p.y, ['sink', r1(p.x), r1(p.y)]);
-    this.players.delete(p.id); this.zones = this.zones.filter(z => z.own !== p); for (const m of this.mobs.values()) if (m.own === p.id) m.ttl = 1;
+    this.release(p); this.players.delete(p.id); this.zones = this.zones.filter(z => z.own !== p); for (const m of this.mobs.values()) if (m.own === p.id) m.ttl = 1;
     if (!this.deep) { // the floor is made when someone first needs it
-      const names = ['Hob', 'Ysolde', 'Crake', 'Merrin', 'Dunstan', 'Odile', 'Fenn'], seats = Array.from({ length: DEEP.rivals }, (_, i) => { const cls = CLASS_IDS[Math.floor(this.R() * 6)], own = s => { let g; do g = makeGear(() => this.R(), 2, cls, s); while (!fits(g, cls)); return g; }; return { name: names[i % 7], cls, team: 900 + i, bot: true, sk: [this.R() < .5 ? 'x' : 'q', 'e'], perks: Object.keys(PERKS[cls]).slice(i % 3, i % 3 + 2), gear: [0, 1, 2, 3].map(own) }; });
-      this.deep = new Room({ seed: (this.seed ^ 0x2f6e2b1) >>> 0, seats, floor: 2, top: this });
+      const names = ['Hob', 'Ysolde', 'Crake', 'Merrin', 'Dunstan', 'Odile', 'Fenn'], n = this.size, seats = Array.from({ length: SQUAD.rivals[n] * n }, (_, i) => { const cls = CLASS_IDS[Math.floor(this.R() * 6)], own = s => { let g; do g = makeGear(() => this.R(), 2, cls, s); while (!fits(g, cls)); return g; }; return { name: names[i % 7], cls, team: 900 + (i / n | 0), bot: true, sk: [this.R() < .5 ? 'x' : 'q', 'e'], perks: Object.keys(PERKS[cls]).slice(i % 3, i % 3 + 2), gear: [0, 1, 2, 3].map(own) }; });
+      this.deep = new Room({ seed: (this.seed ^ 0x2f6e2b1) >>> 0, seats, floor: 2, top: this, size: this.size });
     }
     this.deep.admit(p, this.k);
   }
@@ -435,7 +467,7 @@ export class Room {
         let n = p.q.length > 3 ? 2 : 1;
         while (n-- && p.q.length && p.bud >= 1) { const i = p.q.shift(); p.bud--; p.ack = i.s; this.act(p, i); }
       }
-      if (p.alive) this.upkeep(p);
+      if (p.alive) this.upkeep(p); if (p.gift && p.alive && !p.down) this.hand(p);
     }
     for (const m of this.mobs.values()) this.mobTick(m);
     for (const b of [...this.bullets.values()]) if (this.bullets.has(b.id)) this.bulletTick(b); // a copy: shots born this tick wait for the next one
@@ -473,7 +505,7 @@ export class Room {
     s.me = { a: p.a, x: p.x, y: p.y, dt: p.dt, dx: p.dx, dy: p.dy, sp: this.speedOf(p), hp: r1(p.hp), max: p.max, gear: p.gear, bag: p.bag.map(veil), sk: p.sk, xQ: p.xQ, xE: p.xE, chm: this.drawTime(p), gold: p.gold, dr: p.dr, cF: p.cF, cQ: p.cQ, cE: p.cE, ch: p.ch, down: p.down ? [Math.ceil(p.down / TICK), p.down / p.downMax, p.relit / T(GUTTER.hold)] : 0, fl: this.flags(p), hold: p.hold, hf: this.flues.some(f => f.id === p.holdOn) ? 1 : this.wells.some(f => f.id === p.holdOn) ? 2 : 0, kills: p.kills };
     s.p = []; for (const q of this.players.values()) if (q !== p && q.alive && (q.team === p.team || (q.stealth ? Math.hypot(q.x - p.x, q.y - p.y) < 34 : this.sees(p, q)))) s.p.push([q.id, r1(q.x), r1(q.y), r2(q.a), Math.ceil(q.hp / q.max * 100), this.flags(q), q.mv ? 1 : 0, q.gear[0]?.w || '', q.gear[0]?.tier || 0, q.down ? r2(q.down / q.downMax) : 0, q.down ? r2(q.relit / T(GUTTER.hold)) : 0]);
     s.m = []; for (const m of this.mobs.values()) if (this.sees(p, m)) s.m.push([m.id, m.k, r1(m.x), r1(m.y), r2(m.a), Math.ceil(m.hp / m.max * 100), m.team]);
-    s.i = []; for (const i of this.items.values()) if (this.sees(p, i)) s.i.push([i.id, i.k, r1(i.x), r1(i.y), i.slot ?? 0, i.tier ?? 0, i.sealed ? '' : i.w || '', i.k === 'gear' ? compare(p.cls, p.gear, i).verdict : '', i.k === 'gear' && !i.sealed && starred(i) ? 1 : 0]);
+    s.i = []; for (const i of this.items.values()) if (i.own ? i.own === p.id : this.sees(p, i)) s.i.push([i.id, i.k, r1(i.x), r1(i.y), i.slot ?? 0, i.tier ?? 0, i.sealed ? '' : i.w || '', i.k === 'gear' ? compare(p.cls, p.gear, i).verdict : '', i.k === 'gear' && !i.sealed && starred(i) ? 1 : 0, i.own ? 1 : 0]);
     s.c = this.chests.filter(c => c.open).map(c => c.id);
     s.f = this.flues.filter(f => !f.gone).map(f => [f.id, f.x, f.y, f.by === 0 ? 0 : f.by === p.team ? 1 : 2]);
     if (this.wells.length) s.w = this.wells.filter(w => !w.gone).map(w => [w.id, w.x, w.y]);

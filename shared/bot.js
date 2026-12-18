@@ -105,7 +105,7 @@ function pickGoal(w, p, low) {
   // squadmates of a person stay with that person
   const boss = [...w.players.values()].find(o => o.alive && !o.bot && o.team === p.team);
   if (boss && Math.hypot(boss.x - p.x, boss.y - p.y) > 90) return { x: boss.x, y: boss.y };
-  const it = close([...w.items.values()].filter(i => inZone(i) && Math.hypot(i.x - p.x, i.y - p.y) < 160 && !(i.k === 'draught' && p.dr >= 4))); if (it && it.d < 14) return it;
+  const it = close([...w.items.values()].filter(i => inZone(i) && w.wants(p, i) && Math.hypot(i.x - p.x, i.y - p.y) < 160 && !(i.k === 'draught' && p.dr >= 4))); if (it && it.d < 14) return it;
   const strong = p.st.tiers >= 7;
   const ch = close(w.chests.filter(c => !c.open && inZone(c) && (c.depth < 3 || c.depth === 4 || strong))); if (ch) return { ...ch, wait: true };
   const r = w.map.rooms.filter(r => inZone({ x: r.cx * TILE, y: r.cy * TILE }, 20)); if (!r.length) return { x: z.x, y: z.y }; const q = r[Math.floor(w.R() * r.length)]; return { x: (q.cx + .5) * TILE, y: (q.cy + .5) * TILE };
