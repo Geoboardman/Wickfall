@@ -145,7 +145,7 @@ const WICON = {
   rattle:    ['....kkkkk..', '...kTTTttk.', '..kTkTtktk.', '..kTTTtttk.', '..kTtktttk.', '..kkttttk..', '..kwkkkk...', '.kwk.......', 'kwk........', 'kk.........', '...........'],
 };
 export const gemOf = j => JEWELS[j]?.color || '#c8371f';
-const TIERC = [['#777', '#555'], ['#d8dedb', '#8f9c9a'], ['#8fd8ff', '#3f8fc4'], ['#ffd95a', '#d1872a']];
+const TIERC = [['#c9c5bf', '#8a8680'], ['#9be08a', '#4c9a4a'], ['#8fd0ff', '#3f86c4'], ['#d9aaff', '#8e4fcf'], ['#ffd95a', '#d1872a'], ['#ff7a62', '#c22a20']];
 export function icon(slot, tier, w = '', sealed = 0) {
   if (sealed) w = slot > 3 ? 'shut' : 'sealed'; const gem = slot > 3 ? gemOf(w) : '';
   const key = 'i' + slot + tier + w; if (cache[key]) return cache[key]; const c = cv(11, 11), g = c.getContext('2d'), m = { k: '#140d14', T: TIERC[tier][0], t: TIERC[tier][1], b: '#6b4226', o: '#ff8a3a', w: '#e9e2c9', g: '#ffe98a', s: '#f4ecd8', r: '#c8371f', p: '#ff9a80', y: '#fff0b0', J: gem, G: gem };

@@ -1,4 +1,4 @@
-import { MAP, TILE, BODY, DT, FOCUS_SPEED, BTN } from './config.js';
+import { MAP, TILE, BODY, DT, FOCUS_SPEED, BTN, ROLL, GUARD, TICK } from './config.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -66,9 +66,13 @@ export function slide(m, o, dx, dy, b = BODY) {
 
 // The ONE movement function. Server and client prediction both call it, so they agree.
 export function movePlayer(m, s, inp) {
+  const press = inp.b & BTN.DODGE; if (!press) s.rb = 0;
+  if (press && !s.rb && s.ro > 0 && !(s.dt > 0)) { // roll the way you are moving, or straight back if you stand still
+    const l = Math.hypot(inp.mx, inp.my), a = l > .1 ? Math.atan2(inp.my, inp.mx) : inp.a + Math.PI; s.ro--; s.rb = 1; s.rolled = 1; s.dt = Math.round(ROLL.time * TICK); s.dx = Math.cos(a) * ROLL.speed; s.dy = Math.sin(a) * ROLL.speed;
+  }
   if (s.dt > 0) { s.dt--; slide(m, s, s.dx * DT, s.dy * DT); return; }
   let { mx, my } = inp; const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
-  const v = s.sp * (inp.b & BTN.FOCUS ? FOCUS_SPEED : 1) * DT;
+  const v = s.sp * (inp.b & BTN.FOCUS ? FOCUS_SPEED : 1) * (s.gd && press ? GUARD.slow : 1) * DT;
   slide(m, s, mx * v, my * v);
 }
 

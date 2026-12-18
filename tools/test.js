@@ -8,7 +8,7 @@ t('200 dungeons: every room reachable from every other', () => { for (let s = 1;
 t('all 18 skills do something and go on cooldown', () => { for (const c of CLASS_IDS) for (const k of ['q', 'e', 'x']) { const g = solo(c, { sk: [k, k === 'q' ? 'e' : 'q'] }); const b = JSON.stringify([g.p.x, g.p.y, g.p.stance, g.p.stealth, g.r.zones.length, g.r.mobs.size]), id = g.r.nid; g.go(1, { b: BTN.Q }); g.go(2); assert(g.p.cQ > 0, c + k); assert(g.r.nid > id || b !== JSON.stringify([g.p.x, g.p.y, g.p.stance, g.p.stealth, g.r.zones.length, g.r.mobs.size]) || k === 'e', c + k); } });
 t('bag: pick up, swap, stow, drop, full', () => {
   const g = solo('cinder', { gear: [{ slot: 0, tier: 1, mod: '' }] }), { r, p } = g, give = (slot, tier) => { r.drop(p.x, p.y, { k: 'gear', slot, tier, mod: '' }); g.go(1); };
-  give(1, 2); assert.equal(p.gear[1].tier, 2); assert.equal(p.max, 85 + 21); give(0, 3); assert.equal(p.gear[0].tier, 1); assert.equal(p.bag.length, 1);
+  give(1, 2); assert.equal(p.gear[1].tier, 2); assert.equal(p.max, 85 + 18); give(0, 3); assert.equal(p.gear[0].tier, 1); assert.equal(p.bag.length, 1);
   r.command(p.id, { c: 'equip', i: 0 }); assert.equal(p.gear[0].tier, 3); assert.equal(p.bag[0].tier, 1); r.command(p.id, { c: 'stow', s: 1 }); assert.equal(p.max, 85); assert.equal(p.bag.length, 2);
   while (p.bag.length < BAG) give(0, 1); const floor = r.items.size; give(0, 1); assert.equal(p.bag.length, BAG); assert.equal(r.items.size, floor + 1); r.command(p.id, { c: 'equip', i: 99 }); r.command(p.id, { c: 'drop', i: -1 }); assert.equal(p.bag.length, BAG);
 });
@@ -36,9 +36,9 @@ t('18 weapons: three per class, each fires its own pattern and hurts things', ()
   assert.equal(pats.size, 24);
 });
 t('rolls: in range, tiers overlap, and gear as a whole is capped', () => {
-  for (let i = 0; i < 4000; i++) { const tier = 1 + i % 3, it = makeGear(Math.random, tier, 'piper'), [m, k] = lines(it), r = SLOTS[it.slot].range[tier]; assert(m.v >= r[0] - .006 && m.v <= r[1] + .006); assert.equal(!!k, tier > 1); assert(worth(it) > 0); }
+  for (let i = 0; i < 4000; i++) { const tier = i % 5, it = makeGear(Math.random, tier, 'piper'), [m, k, k2] = lines(it), r = SLOTS[it.slot].range[tier]; assert(m.v >= r[0] - .006 && m.v <= r[1] + .006); assert.equal(!!k, tier > 1); assert.equal(!!k2, tier > 3); assert(!k2 || it.mod !== it.mod2); assert(worth(it) > 0); }
   for (const s of SLOTS) for (const t of [1, 2]) assert(s.range[t][1] > s.range[t + 1][0]);
-  const god = [0, 1, 2, 3].map(slot => ({ slot, tier: 3, q: 1, mod: 'eager', mq: 1 })), st = statsOf(god); assert(st.cool >= 1 - CAPS.cool - 1e-9 && st.dmg <= 1 + CAPS.dmg);
+  const god = [0, 1, 2, 3].map(slot => ({ slot, tier: 4, q: 1, mod: 'eager', mq: 1, mod2: 'heavy', mq2: 1 })), st = statsOf(god); assert(st.cool >= 1 - CAPS.cool - 1e-9 && st.dmg <= 1 + CAPS.dmg);
   const a = { slot: 1, tier: 1, q: 1, mod: '' }, b = { slot: 1, tier: 2, q: 0, mod: 'heavy', mq: 0 }; assert.equal(compare('piper', [null, b, null, null], { ...a, mod: '' }).verdict, 'mix'); assert.equal(compare('piper', [null, { ...a, q: 0 }, null, null], a).verdict, 'up'); assert.equal(compare('piper', [null, a, null, null], { ...a, q: 0 }).verdict, 'down');
 });
 t('the stat sheet shows the numbers the game really uses', () => {
@@ -50,7 +50,7 @@ t('sealed relics: hidden and unwearable in the raid, opened or sold after', () =
   r.command(p.id, { c: 'drop', i: 0 }); const floor = [...r.items.values()].find(i => i.sealed); assert.equal(floor.w, it.w); assert(!JSON.stringify(r.snapshot(p.id).i).includes(it.w));
   for (let i = 0; i < 500; i++) assert(makeGear(Math.random, 3, 'piper', 1, true).q >= SEAL.floor);
   const P = loadProfile(null, 'piper'); settle(P, 'piper', { out: true, gold: 0, value: 0, worn: [null, null, null, null], bagged: [it, { ...it }] }); for (const w of ['wear', 'melt', 'improve', 'send']) assert.equal(act(P, 'piper', 'haul', 0, w), false, w);
-  const g0 = P.gold; act(P, 'piper', 'haul', 0, 'sell'); assert.equal(P.gold, g0 + SEAL.gold); assert(act(P, 'piper', 'haul', 0, 'open')); assert(!P.chars.piper.haul[0].sealed); assert(act(P, 'piper', 'haul', 0, 'wear'));
+  const g0 = P.gold; act(P, 'piper', 'haul', 0, 'sell'); assert.equal(P.gold, g0 + SEAL.gold[3]); assert(act(P, 'piper', 'haul', 0, 'open')); assert(!P.chars.piper.haul[0].sealed); assert(act(P, 'piper', 'haul', 0, 'wear'));
 });
 t('150 caves: every room reachable, and wells open only upstairs', () => { for (let i = 1; i <= 150; i++) { const m = makeMap(i, 2), f = field(m, m.boss.cx, m.boss.cy); assert.equal(m.rooms.length, 16); for (const r of m.rooms) assert(f[r.cy * 64 + r.cx] >= 0, 'cave ' + i); } });
 t('going down: you keep everything, meet new things, and can escape from there', () => {
@@ -114,12 +114,12 @@ t('bad input cannot break movement', () => { const g = solo('cinder'); g.go(5, {
 t('every bot raid ends on time', () => { for (let s = 1; s < 12; s++) { const r = new Room({ seed: s, seats: CLASS_IDS.map((cls, i) => ({ name: cls, cls, team: i + 1, bot: true })) }); while (!r.over) { r.tick(); assert(r.k <= 425 * TICK); } assert.equal(r.results.filter(q => q.id < 1e6).length, 6); } });
 t('stash: each class keeps its own, and an old save carries over', () => {
   const it = (slot, tier) => ({ slot, tier, mod: '' }), P = loadProfile({ gold: 500, worn: [it(0, 3), null, null, null], stash: Array.from({ length: 20 }, () => it(1, 1)), perks: ['lightfoot'], load: {} }, 'piper');
-  assert.equal(P.chars.piper.worn[0].tier, 3); assert.equal(P.chars.piper.stash.length, 20); assert(cap(P.chars.piper) >= 20); assert.equal(P.chars.cinder.stash.length, 2); assert.deepEqual(loadProfile(JSON.parse(JSON.stringify(P)), 'cinder'), P);
-  const all = () => P.chars.cinder.stash.length; act(P, 'cinder', 'stash', 0, 'sell'); assert.equal(P.gold, 512); act(P, 'cinder', 'stash', 0, 'melt'); assert.equal(P.scrap, 1); assert.equal(all(), 0); assert.equal(act(P, 'cinder', 'stash', 0, 'sell'), false);
+  assert.equal(P.chars.piper.worn[0].tier, 4, 'an old Relic stays a Relic'); assert.equal(P.chars.piper.stash.length, 20); assert(cap(P.chars.piper) >= 20); assert.equal(P.chars.cinder.stash.length, 2); assert.deepEqual(loadProfile(JSON.parse(JSON.stringify(P)), 'cinder'), P);
+  const all = () => P.chars.cinder.stash.length; act(P, 'cinder', 'stash', 0, 'sell'); assert.equal(P.gold, 512); act(P, 'cinder', 'stash', 0, 'melt'); assert.equal(P.scrap, 2); assert.equal(all(), 0); assert.equal(act(P, 'cinder', 'stash', 0, 'sell'), false);
   const c0 = cap(P.chars.cinder); buySpace(P, 'cinder'); assert.equal(cap(P.chars.cinder), c0 + 6); assert.equal(P.gold, 432); P.gold = 0; assert.equal(buySpace(P, 'cinder'), false);
   P.scrap = 5; assert(act(P, 'piper', 'stash', 0, 'improve')); assert.equal(P.chars.piper.stash[0].tier, 2); assert(P.chars.piper.stash[0].mod); assert.equal(P.scrap, 0);
-  const g = enter(P, 'piper'); assert.equal(P.chars.piper.worn[0], null); settle(P, 'piper', { out: true, gold: 9, value: 9, worn: g, bagged: [it(2, 2)] }); assert.equal(P.chars.piper.worn[0].tier, 3); assert.equal(P.chars.piper.haul.length, 1);
-  enter(P, 'piper'); act(P, 'cinder', 'stash', 0, 'sell'); P.chars.cinder.stash = [{ slot: 0, tier: 1, mod: '', w: 'rattle' }]; assert.equal(act(P, 'cinder', 'stash', 0, 'wear'), false); const was = P.chars.piper.stash.length; P.chars.piper.ups = 4; assert(act(P, 'cinder', 'stash', 0, 'send')); assert.equal(P.chars.piper.stash.length, was + 1); const back = loadProfile(JSON.parse(JSON.stringify(P)), 'piper'); assert.equal(back.chars.piper.worn[0].tier, 3);
+  const g = enter(P, 'piper'); assert.equal(P.chars.piper.worn[0], null); settle(P, 'piper', { out: true, gold: 9, value: 9, worn: g, bagged: [it(2, 2)] }); assert.equal(P.chars.piper.worn[0].tier, 4); assert.equal(P.chars.piper.haul.length, 1);
+  enter(P, 'piper'); act(P, 'cinder', 'stash', 0, 'sell'); P.chars.cinder.stash = [{ slot: 0, tier: 1, mod: '', w: 'rattle' }]; assert.equal(act(P, 'cinder', 'stash', 0, 'wear'), false); const was = P.chars.piper.stash.length; P.chars.piper.ups = 4; assert(act(P, 'cinder', 'stash', 0, 'send')); assert.equal(P.chars.piper.stash.length, was + 1); const back = loadProfile(JSON.parse(JSON.stringify(P)), 'piper'); assert.equal(back.chars.piper.worn[0].tier, 4);
 });
 t('menu requests: rules hold even for made-up requests', () => {
   const P = loadProfile(null, 'piper'); P.gold = 1000; P.shop = makeStock('piper'); const cost = price(P.shop[0]), o = x => ({ cls: 'piper', ...x }); assert(fits(P.shop[0], 'piper')); assert(apply(P, o({ do: 'buy', i: 0 }))); assert.equal(P.gold, 1000 - cost); assert.equal(P.shop.length, 2);
@@ -190,4 +190,26 @@ t('long raids stay alive: rivals arrive unseen, and cleared rooms fill again', (
   const quiet = new Room({ seed: 8, seats: [{ name: 'me', cls: 'warden', team: 1 }] }), q = [...quiet.players.values()][0]; for (let i = 0; i < TICK * 75; i++) { q.hp = q.max; q.safe = 9; quiet.tick(); } assert.equal(quiet.players.size, 1);
 });
 t('the dark does not break your hold on a flue, but a rival does', () => { const go = hit => { const g = arena('piper', null); g.f.alive = false; g.p.hp = g.p.max = 900; g.r.zone.r = 0; g.r.zone.x = -9999; g.r.flues.push({ id: 9e6, x: g.p.x, y: g.p.y, by: 0, die: 0, gone: false }); for (let i = 0; i < T3 && !g.p.result; i++) { g.r.zone.r = 0; if (hit && i === 60) g.r.hurt(g.p, 1, g.f); g.go(1); } return g.p; }, T3 = TICK * 3 + 12; const a = go(false); assert(a.result?.out, 'climbs out'); assert(a.hp < 900, 'and it hurt'); assert(!go(true).result?.out); });
+// ---- rolling, blocking and six tiers
+const face = (cls, gap = 60) => { const g = arena(cls, null, { gap }); g.p.hp = g.p.max = 500; g.p.safe = 0; g.f.safe = 0; return g; }, fireAt = (g, d = 20, s = 300, side = 1) => g.r.shoot({ id: g.f.id, team: 2, x: g.p.x + 34 * side, y: g.p.y }, { a: side > 0 ? Math.PI : 0, s, l: 60, d });
+t('five classes roll: quick, untouchable for a moment, two at a time, and it comes back', () => {
+  for (const c of CLASS_IDS.filter(c => c !== 'warden')) { const g = face(c), y = g.p.x; g.go(1, { b: BTN.DODGE, mx: 1 }); g.go(9); assert(g.p.x - y > 45 && g.p.x - y < 85, c + ' ' + (g.p.x - y)); assert.equal(g.p.ro, 1); g.go(1, { b: BTN.DODGE, mx: -1 }); g.go(9); assert.equal(g.p.ro, 0); const at = g.p.x; g.go(1, { b: BTN.DODGE, mx: -1 }); g.go(2); assert(Math.abs(g.p.x - at) < 5, 'no third roll'); g.go(TICK * 7); assert.equal(g.p.ro, 2); }
+  let g = face('piper'); g.go(60, { b: BTN.DODGE, my: 1 }); assert(g.p.ro >= 1, 'holding the button rolls once');
+  g = face('piper'); fireAt(g, 20, 330); g.go(2); g.go(1, { b: BTN.DODGE, mx: 1 }); g.go(4); assert.equal(g.p.hp, 500, 'rolls through the shot'); assert.equal(g.p.ro, 2, 'a clean roll comes straight back'); assert(g.p.edge > 0);
+  g.go(8); g.go(1, { b: BTN.FIRE }); const hard = Math.max(...[...g.r.bullets.values()].filter(b => b.tm === 1).map(b => b.d)); const h = face('piper'); h.go(1, { b: BTN.FIRE }); assert(Math.abs(hard / [...h.r.bullets.values()][0].d - 1.35) < .01);
+  g = face('piper'); g.p.safe = 0; for (let i = 0; i < 40; i++) { fireAt(g, 5, 330); g.go(1, { b: i % 8 ? 0 : BTN.DODGE, my: i % 16 ? 1 : -1 }); } assert(g.p.hp < 500, 'rolling does not make you safe from everything');
+});
+t('Bellwarden blocks: from the front only, not forever, and a perfect block stuns', () => {
+  let g = face('warden'), hold = { b: BTN.DODGE, a: 0 }; g.go(10, hold); fireAt(g, 20); g.go(8, hold); assert.equal(g.p.hp, 500); assert(g.p.gm < 50); assert.equal(g.p.ro, 2); fireAt(g, 20, 300, -1); g.go(8, hold); assert(g.p.hp < 500, 'the back is open');
+  g = face('warden'); g.go(10, hold); for (let i = 0; i < 9; i++) { fireAt(g, 30); g.go(6, hold); } assert(g.p.gb > 0 && g.p.hp < 500, 'it breaks'); g.go(TICK * 8); assert(g.p.gm > 50 && !g.p.gb);
+  g = face('warden'); const x = g.p.x; g.go(20, { ...hold, my: 1, b: BTN.DODGE | BTN.FIRE }); assert.equal([...g.r.bullets.values()].length, 0, 'no attacking behind it'); 
+  g = face('warden'); fireAt(g, 20, 330); g.go(1); g.go(6, hold); assert.equal(g.p.hp, 500); assert(g.f.snare > 0 && g.p.edge > 0, 'perfect block'); 
+  g = arena('warden', null); g.f.alive = false; g.p.hp = g.p.max = 500; const m = g.r.addMob('mite', g.p.x + 55, g.p.y); for (let i = 0; i < 200 && !m.leap; i++) { g.p.a = 0; g.go(1, { a: Math.atan2(m.y - g.p.y, m.x - g.p.x) }); } for (let i = 0; i < 12; i++) g.go(1, { b: BTN.DODGE, a: Math.atan2(m.y - g.p.y, m.x - g.p.x) }); assert.equal(g.p.hp, 500, 'stops a pounce'); assert(m.daze > 0);
+});
+t('six tiers: each is better than the last, old saves move up once, and red is only for the special pieces', () => {
+  for (const s of SLOTS) for (let i = 1; i < 5; i++) assert(s.range[i][0] >= s.range[i - 1][0] && s.range[i][1] > s.range[i - 1][1]);
+  const old = { chars: { piper: { worn: [{ slot: 0, tier: 3, mod: 'heavy', w: 'crown' }, { slot: 1, tier: 3, mod: 'stout' }, null, null, { slot: 4, tier: 3, j: 'baton' }, { slot: 5, tier: 3, j: 'moth' }], stash: [{ slot: 2, tier: 2, mod: 'swift' }], haul: [], ups: 0, perks: [] } } }, a = loadProfile(old, 'piper'); assert.deepEqual(a.chars.piper.worn.map(i => i?.tier), [5, 4, undefined, undefined, 5, 4, undefined]); assert.equal(a.chars.piper.stash[0].tier, 2); assert.deepEqual(loadProfile(JSON.parse(JSON.stringify(a)), 'piper'), a);
+  const r = new Room({ seed: 2, seats: [{ name: 'a', cls: 'piper', team: 1 }] }), n = d => { const c = [0, 0, 0, 0, 0, 0]; for (let i = 0; i < 4000; i++) { const g = r.rollGear(d, 'piper'); c[g.tier]++; assert(g.tier < 5 || g.j || WEAPONS[g.w].legend); } return c; }; const up = n(1), boss = n(5); assert(up[1] > up[2] && up[2] > up[3] && up[3] > up[4]); assert(boss[4] > 1400 && boss[0] === 0);
+  const P = loadProfile(null, 'piper'); P.scrap = 999; P.chars.piper.stash = [{ slot: 1, tier: 0, mod: '', q: .5 }]; for (let i = 0; i < 4; i++) assert(act(P, 'piper', 'stash', 0, 'improve')); assert(!act(P, 'piper', 'stash', 0, 'improve')); const it = P.chars.piper.stash[0]; assert(it.tier === 4 && it.mod && it.mod2 && it.mod !== it.mod2);
+});
 console.log(n + ' checks passed');

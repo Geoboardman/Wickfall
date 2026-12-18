@@ -76,18 +76,23 @@ export function botInput(w, p) {
   } else if (gx || gy) inp.a = Math.atan2(gy, gx);
 
   // --- dodge: sidestep the bullets that would actually connect
-  let ex = 0, ey = 0;
+  let ex = 0, ey = 0, imm = 0, ix = 0, iy = 0; // imm = damage about to land that a sidestep will not avoid
   for (const b of w.bullets.values()) {
     if (b.tm === p.team) continue; const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy); if (d > 58) continue;
     if (!b.s) { if (d < 16) { ex += dx / d; ey += dy / d; } continue; }
     const c = Math.cos(b.a), q = Math.sin(b.a), along = dx * c + dy * q; if (along < 0) continue;
     const side = dx * -q + dy * c; if (Math.abs(side) > 12) continue;
+    if (Math.abs(side) < 8 && along / b.s < .13) { imm += b.d; ix -= c; iy -= q; }
     const g = (1 - d / 58) * (Math.sign(side) || 1); ex += -q * g; ey += c * g;
   }
   for (const m of w.mobs.values()) if (m.w && m.team !== p.team) { // read the tell, if sharp enough to
     const dx = p.x - m.x, dy = p.y - m.y, d = Math.hypot(dx, dy) || 1; if (d > 100 || 1 - m.w.t / m.w.n < .75 - s.skill * .6) continue;
     if (m.w.k === 1) { const c = Math.cos(m.w.a), q = Math.sin(m.w.a), side = dx * -q + dy * c; if (dx * c + dy * q > 0 && Math.abs(side) < 20) { const g = Math.sign(side) || s.side; ex += -q * g; ey += c * g; } } else if (m.w.k > 2 && d < 88) { ex += dx / d; ey += dy / d; }
   }
+  for (const m of w.mobs.values()) if (m.team !== p.team && (m.leap || (m.w && m.w.t < 4)) && Math.hypot(m.x - p.x, m.y - p.y) < 60) { imm += 12; const l = Math.hypot(m.x - p.x, m.y - p.y) || 1; ix += (m.x - p.x) / l; iy += (m.y - p.y) / l; }
+  // roll or block what cannot be walked around. Sharper bots react more often, none of them always
+  if (p.cls === 'warden') { if (s.gu > 0) { s.gu--; inp.b |= BTN.DODGE; inp.b &= ~BTN.FIRE; if (ix || iy) inp.a = Math.atan2(iy, ix); } else if (imm > 9 && p.gd !== 0 && !(s.rk > k) && R() < s.skill * .3) { s.gu = 12 + R() * 14 | 0; s.rk = k + TICK * (2.4 - s.skill); inp.a = Math.atan2(iy, ix); inp.b |= BTN.DODGE; inp.b &= ~BTN.FIRE; } }
+  else if (p.ro && !(s.rk > k) && imm > (p.hp < p.max * .5 ? 7 : 13) && R() < s.skill * .3) { s.rk = k + TICK * (2.2 - s.skill); inp.b |= BTN.DODGE; if (!ex && !ey) { ex = -iy * s.side; ey = ix * s.side; } ex *= 9; ey *= 9; }
   // creep up on whoever is ahead, and lie quiet when waiting
   if (!foe && s.goal?.sneak && Math.hypot(s.goal.x - p.x, s.goal.y - p.y) < 130 && !ex && !ey) inp.b |= BTN.FOCUS;
   const dodge = .6 + s.skill * 1.3; gx += ex * dodge; gy += ey * dodge;

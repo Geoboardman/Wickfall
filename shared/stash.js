@@ -1,9 +1,9 @@
 // What you own between raids. Plain data in, plain data out, so a server can run the same rules later.
-import { CLASS_IDS, MODS, PERKS, WEAPONS, weaponsFor, fits, worth, makeGear, necksFor, RINGS, legendFor, classOf, special, placeFor } from './config.js';
+import { CLASS_IDS, MODS, PERKS, WEAPONS, weaponsFor, fits, worth, makeGear, necksFor, RINGS, legendFor, classOf, special, placeFor, RELIC, FABLED } from './config.js';
 export const STASH = { base: 12, step: 6, costs: [80, 180, 350, 600] };   // each upgrade adds a row of 6
-export const SCRAP = [0, 1, 3, 8];                                        // from melting, by tier
-export const IMPROVE = [0, 5, 14, 0];                                     // scrap to raise a piece one tier. The rolls keep their quality, so a great Tempered becomes a great Fine
-export const scrapOf = it => special(it) ? 15 : SCRAP[it.tier];
+export const SCRAP = [1, 2, 4, 8, 15, 20];                                      // from melting, by tier
+export const IMPROVE = [3, 5, 10, 20, 0, 0];                                   // scrap to raise a piece one tier. The rolls keep their quality, so a great Tempered becomes a great Fine
+export const scrapOf = it => SCRAP[it.tier];
 const EMPTY = () => [null, null, null, null, null, null, null], pad = l => EMPTY().map((_, i) => l?.[i] || null);
 const newChar = id => ({ worn: EMPTY(), stash: [{ slot: 0, tier: 1, mod: '', w: weaponsFor(id)[0] }, { slot: 1, tier: 1, mod: '' }], haul: [], ups: 0, perks: Object.keys(PERKS[id]).slice(0, 2) });
 export const cap = c => STASH.base + c.ups * STASH.step;
@@ -23,6 +23,10 @@ export function loadProfile(old, pick) {
   P.shop = P.shop.filter(it => it.slot || WEAPONS[it.w]);
   delete P.worn; delete P.stash; delete P.perks;
   if (P.away?.cls && P.chars[P.away.cls]) { P.chars[P.away.cls].worn = P.away.gear; P.away = null; } // page closed mid-raid: hand the gear back
+  if (old && old.v !== 2) { // saves from when there were four tiers: the old Relic is now the fifth of six
+    const up = i => { if (i) i.tier = i.j ? (i.slot === 4 ? FABLED : RELIC) : WEAPONS[i.w]?.legend ? FABLED : i.tier === 3 ? RELIC : i.tier; }; for (const id of CLASS_IDS) for (const l of ['worn', 'stash', 'haul']) (P.chars[id][l] || []).forEach(up); P.shop.forEach(up);
+  }
+  P.v = 2;
   for (const id of CLASS_IDS) P.chars[id].worn = pad(P.chars[id].worn); // saves from before jewelry had four places
   return P;
 }
@@ -36,7 +40,7 @@ export function act(P, id, from, i, what) {
   if (what === 'keep') { if (from === 'stash' || c.stash.length >= cap(c)) return false; take(); c.stash.push(it); return true; }
   if (what === 'wear') { if (from === 'worn' || !fits(it, id)) return false; const to = placeFor(c.worn, it), was = c.worn[to]; c.worn[to] = it; if (was) list[i] = was; else list.splice(i, 1); return true; }
   if (what === 'send') { const to = classOf(it), d = P.chars[to]; if (!d || to === id || d.stash.length >= cap(d)) return false; take(); d.stash.push(it); return true; }
-  if (what === 'improve') { const n = IMPROVE[it.tier]; if (!n || P.scrap < n) return false; P.scrap -= n; const m = Object.keys(MODS); list[i] = { ...it, tier: it.tier + 1, mod: it.mod || m[Math.random() * m.length | 0], mq: it.mq ?? (it.mod ? .5 : Math.round(Math.random() * 100) / 100) }; return true; }
+  if (what === 'improve') { const n = IMPROVE[it.tier]; if (!n || P.scrap < n) return false; P.scrap -= n; const m = Object.keys(MODS); list[i] = { ...it, tier: it.tier + 1, mod: it.mod || m[Math.random() * m.length | 0], mq: it.mq ?? (it.mod ? .5 : Math.round(Math.random() * 100) / 100) }; const up = list[i]; if (up.tier < 2) { up.mod = ''; delete up.mq; } if (up.tier === RELIC && !up.mod2) { const o = m.filter(k => k !== up.mod); up.mod2 = o[Math.random() * o.length | 0]; up.mq2 = Math.round(Math.random() * 100) / 100; } return true; }
   return false;
 }
 export function buySpace(P, id) { const c = P.chars[id], n = nextCost(c); if (n === null || P.gold < n) return false; P.gold -= n; c.ups++; return true; }
@@ -47,7 +51,7 @@ export function settle(P, id, r) { P.away = null; P.gold += r.gold; if (!r.out) 
 
 export const price = it => Math.round(worth(it) * 1.8);
 // The peddler always has one weapon for the class you last played
-export function makeStock(cls) { const R = Math.random, roll = slot => makeGear(R, R() < .25 ? 2 : 1, cls, slot); let w; do w = roll(0); while (!fits(w, cls)); return [w, roll(), roll(1 + (R() * 3 | 0))]; }
+export function makeStock(cls) { const R = Math.random, roll = slot => makeGear(R, [0, 1, 1, 1, 1, 2, 2, 3][R() * 8 | 0], cls, slot); let w; do w = roll(0); while (!fits(w, cls)); return [w, roll(), roll(1 + (R() * 3 | 0))]; }
 
 // Every change the menu can make goes through here, in solo play and on the server. Returns true if anything changed.
 export function apply(P, op) {
@@ -67,6 +71,6 @@ export function publicProfile(P) { const veil = i => i?.sealed ? { slot: i.slot,
 // A throwaway save with one of every special piece, for trying them out. The page never stores it
 export function vault() {
   const P = loadProfile(null, CLASS_IDS[0]); P.gold = 999; P.scrap = 99;
-  for (const id of CLASS_IDS) { const c = P.chars[id]; c.ups = 2; c.stash = [...necksFor(id).map(j => ({ slot: 4, tier: 3, j })), { slot: 0, tier: 3, q: .6, mod: 'eager', mq: .5, w: legendFor(id) }, ...RINGS.map(j => ({ slot: 5, tier: 3, j })), ...weaponsFor(id).map(w => ({ slot: 0, tier: 2, q: .5, mod: 'stout', mq: .5, w })), ...[1, 2, 3].map(slot => ({ slot, tier: 2, q: .5, mod: 'swift', mq: .5 }))]; }
+  for (const id of CLASS_IDS) { const c = P.chars[id]; c.ups = 2; c.stash = [...necksFor(id).map(j => ({ slot: 4, tier: FABLED, j })), { slot: 0, tier: FABLED, q: .6, mod: 'eager', mq: .5, w: legendFor(id) }, ...RINGS.map(j => ({ slot: 5, tier: RELIC, j })), ...weaponsFor(id).map(w => ({ slot: 0, tier: 2, q: .5, mod: 'stout', mq: .5, w })), ...[1, 2, 3].map(slot => ({ slot, tier: 2, q: .5, mod: 'swift', mq: .5 }))]; }
   return P;
 }

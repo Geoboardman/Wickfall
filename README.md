@@ -48,6 +48,10 @@ A piece is `{ slot, tier, q, mod, mq, w, sealed }`. `q` and `mq` are roll qualit
 
 The client sends buttons and bag commands, and receives a snapshot of what that player can see. It never changes game state itself. Keep new features inside `sim.js` and online play stays a hosting job.
 
+## Rolling, blocking and loot colors
+
+Space rolls (`ROLL`). Bellwarden holds it to block instead (`GUARD`). Loot runs grey, green, blue, purple, gold, red (`TIERS`). What each part of the dungeon drops is `LOOT` in `shared/sim.js`; the rest is in `shared/config.js`.
+
 ## Trying rare pieces
 
 Add `?vault` to the address (with no server, `?vault` on the hosted page works too) to play with one of every necklace, ring and super rare weapon. Nothing there is saved.

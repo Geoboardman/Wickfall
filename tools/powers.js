@@ -10,6 +10,6 @@ function run(cls, put, n) {
 }
 const pick = process.argv[4], want = j => !pick || pick === j; // third argument: one piece only
 const rows = {}, add = (name, r) => { rows[name] = { 'escape %': r[0], 'kills/raid': r[1], 'dmg/raid': r[2], 'survived s': r[3] }; };
-for (const c of CLASS_IDS) { if (only && only !== c) continue; add(`${c} plain`, run(c, () => { }, N * 2)); for (const j in JEWELS) if (JEWELS[j].cls === c && want(j)) add(`  ${j}`, run(c, g => { g[4] = { slot: 4, tier: 3, j }; }, N)); if (want(legendFor(c))) add(`  ${legendFor(c)} (weapon)`, run(c, g => { g[0] = { ...g[0], w: legendFor(c) }; }, N)); }
-if (!only || only === 'rings') for (const j of [null, ...RINGS]) { const t = [0, 0, 0, 0]; for (const c of CLASS_IDS) run(c, g => { if (j) g[5] = { slot: 5, tier: 3, j }; }, Math.ceil(N / 2)).forEach((v, i) => t[i] += v / 6); add(j ? `ring ${j}` : 'no ring', t.map(v => +v.toFixed(2))); }
+for (const c of CLASS_IDS) { if (only && only !== c) continue; add(`${c} plain`, run(c, () => { }, N * 2)); for (const j in JEWELS) if (JEWELS[j].cls === c && want(j)) add(`  ${j}`, run(c, g => { g[4] = { slot: 4, tier: 5, j }; }, N)); if (want(legendFor(c))) add(`  ${legendFor(c)} (weapon)`, run(c, g => { g[0] = { ...g[0], w: legendFor(c) }; }, N)); }
+if (!only || only === 'rings') for (const j of [null, ...RINGS]) { const t = [0, 0, 0, 0]; for (const c of CLASS_IDS) run(c, g => { if (j) g[5] = { slot: 5, tier: 4, j }; }, Math.ceil(N / 2)).forEach((v, i) => t[i] += v / 6); add(j ? `ring ${j}` : 'no ring', t.map(v => +v.toFixed(2))); }
 console.table(rows);

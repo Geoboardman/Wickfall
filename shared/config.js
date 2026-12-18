@@ -40,7 +40,7 @@ export const SQUAD = {
   share: n => n > 1 ? SQUAD.teams[n] / SQUAD.teams[1] : 1, // fewer squads split the same dungeon, so each member's cut is smaller
 };
 // How far each sound carries, in world pixels (a screen is about 260 from you to the edge). Walls muffle, they do not block.
-export const HEAR = { step: 210, rummage: 330, chest: 380, drink: 170, tend: 220, climb: 560, growl: 220, death: 620, other: 600 }; // other = attacks and skills
+export const HEAR = { step: 210, rummage: 330, chest: 380, drink: 170, tend: 220, roll: 150, climb: 560, growl: 220, death: 620, other: 600 }; // other = attacks and skills
 export const STRIDE = 27; // pixels between footsteps. Holding the slow-down key, vanishing or crawling makes none
 export const GUTTER = {
   time: [20, 10],   // seconds before you burn out, first and second time. After that you die outright
@@ -49,7 +49,10 @@ export const GUTTER = {
   burn: .22,        // seconds lost per point of damage taken while guttering
 };
 
-export const BTN = { FIRE: 1, Q: 2, E: 4, FOCUS: 8, DRINK: 16 };
+export const BTN = { FIRE: 1, Q: 2, E: 4, FOCUS: 8, DRINK: 16, DODGE: 32 };
+// The dodge button. Five classes roll, Bellwarden raises a guard instead
+export const ROLL = { speed: 290, time: .23, safe: .2, charges: 2, back: 3.4, clean: .1, reward: 2.2, edge: 1.35 }; // safe = untouchable for this long. A hit that would land in the first `clean` seconds gives the roll back and makes your next attack hit harder, at most once per `reward` seconds
+export const GUARD = { slow: .5, arc: 1.15, hold: 55, raise: 5, regain: 16, wait: .8, broken: 3, parry: .2, stun: 1, reach: 130 }; // hold = damage it soaks up. A hit in the first `parry` seconds costs nothing and stuns whoever dealt it
 export const FOCUS_SPEED = 0.5;
 export const HITBOX = 3.5;   // bullets test against this, not the sprite
 export const BODY = 5;       // walls test against this
@@ -60,15 +63,18 @@ export const SIGHT = 250;    // server never sends enemies beyond this
 // q = how good the main roll is (0..1), mq = the same for the mark. Fine and Relic pieces carry a mark.
 const pct = v => `${Math.round(v * 100)}%`;
 export const SLOTS = [
-  { id: 'edge',  name: 'Weapon', key: 'dmg',  range: [0, [.04, .12], [.10, .20], [.18, .28]], show: v => `+${pct(v)} damage` },
-  { id: 'plate', name: 'Plate',  key: 'hp',   range: [0, [6, 16], [14, 28], [26, 42]],        show: v => `+${Math.round(v)} health` },
-  { id: 'tread', name: 'Tread',  key: 'spd',  range: [0, [.02, .06], [.05, .10], [.09, .14]], show: v => `+${pct(v)} speed` },
-  { id: 'wick',  name: 'Wick',   key: 'cool', range: [0, [.04, .11], [.09, .18], [.16, .26]], show: v => `${pct(v)} faster skills` },
+  { id: 'edge',  name: 'Weapon', key: 'dmg',  range: [[.01, .05], [.04, .11], [.09, .16], [.14, .22], [.19, .28], [.19, .28]], show: v => `+${pct(v)} damage` },
+  { id: 'plate', name: 'Plate',  key: 'hp',   range: [[2, 7], [6, 15], [12, 23], [19, 33], [28, 42], [28, 42]],        show: v => `+${Math.round(v)} health` },
+  { id: 'tread', name: 'Tread',  key: 'spd',  range: [[.01, .03], [.02, .06], [.05, .08], [.07, .11], [.10, .14], [.10, .14]], show: v => `+${pct(v)} speed` },
+  { id: 'wick',  name: 'Wick',   key: 'cool', range: [[.01, .05], [.04, .10], [.08, .15], [.13, .20], [.18, .26], [.18, .26]], show: v => `${pct(v)} faster skills` },
 ];
 // Jewelry is worn in places 4 (necklace), 5 and 6 (rings). It never carries plain stats: armor makes you stronger, jewelry makes you different.
 export const WORN = ['Weapon', 'Plate', 'Tread', 'Wick', 'Necklace', 'Ring', 'Ring'], NECK = 4, RING = 5;
-export const TIERS = ['Bare', 'Tempered', 'Fine', 'Relic'];
-export const TIER_GOLD = [0, 12, 40, 110];
+// Grey, green, blue, purple, gold, red. Fine and up carry a bonus, Relics carry two, and Fabled is only for necklaces and super rare weapons
+export const TIERS = ['Bare', 'Tempered', 'Fine', 'Hallowed', 'Relic', 'Fabled'], RELIC = 4, FABLED = 5;
+export const TIER_COLOR = ['#b9b4ae', '#86d672', '#7fc4ff', '#cb94ff', '#ffcf4a', '#ff5a4a']; // on dark backgrounds. The menu's darker set is in index.html
+const RANK = [.5, 1, 1.6, 2.3, 3, 3]; // how strong a piece counts when bots size you up
+export const TIER_GOLD = [5, 12, 34, 75, 130, 200];
 export const MODS = {
   thirsty: { name: 'Thirsty', key: 'leech', range: [.04, .10], show: v => `heal ${pct(v)} of damage dealt` },
   heavy:   { name: 'Heavy',   key: 'dmg',   range: [.03, .09], show: v => `+${pct(v)} damage` },
@@ -78,7 +84,7 @@ export const MODS = {
   greedy:  { name: 'Greedy',  key: 'gold',  range: [.15, .40], show: v => `+${pct(v)} gold found` },
 };
 export const CAPS = { dmg: .40, hp: 70, spd: .22, cool: .40, leech: .18, gold: 1 }; // most that gear can add in total, so skill still decides fights
-export const SEAL = { chance: .5, floor: .35, gold: 130 }; // share of Relics that drop sealed, the lowest roll they can have, price unopened
+export const SEAL = { chance: .5, floor: .35, gold: [0, 0, 0, 90, 150, 210] }; // share of Hallowed and Relic pieces that drop sealed, the lowest roll they can have, price unopened by tier
 export const STAR = .9; // rolls this good get a star
 // Passives. Each class has its own four and the player picks two. The rules live in sim.js: search for has(p, 'id').
 export const PERKS = {
@@ -154,8 +160,8 @@ export const BURN = { time: 3, share: .55, fever: .45 };  // seconds, and the sh
 // Chance that a piece of loot is something special instead, by how deep it lies: [legend, necklace, ring]. Depth 3 and 5 are boss rooms.
 export const TREASURE = [[.001, .003, .005], [.002, .007, .011], [.004, .015, .022], [.03, .07, .09], [.01, .025, .035], [.05, .11, .13]];
 export const BOSS_TREASURE = [.45, .8];                   // chance that a boss drops one, on top of its relics: Halls, Deep
-// How well a bot rival is equipped: [share of rivals, chance of a piece in each place, chance that piece is Fine]. Their armor shows, so you can size them up
-export const RIVAL_KIT = [[.45, .3, 0], [.37, .75, .12], [.18, 1, .6]];
+// How well a bot rival is equipped: [share of rivals, chance of a piece in each place, the tiers it can be]. Their armor shows, so you can size them up
+export const RIVAL_KIT = [[.45, .35, [0, 0, 1]], [.37, .75, [0, 1, 1, 1, 2]], [.18, 1, [1, 2, 2, 3]]];
 export const RIVAL_TREASURE = [.1, .25];                  // share of bot rivals who wear one. Beat them and it is yours
 
 // Weapons replace parts of a class's basic attack: anything in `fire` overrides CLASSES[cls].fire.
@@ -198,33 +204,33 @@ export const DROPS = { weapon: .4, otherClass: 1 / 3 }; // share of gear that is
 // The one place new gear is made. R = random 0..1, cls = who it is mostly for
 export function makeGear(R, tier, cls, slot = R() < DROPS.weapon ? 0 : 1 + Math.floor(R() * 3), sealed = false, low = 0) {
   const any = l => l[Math.floor(R() * l.length)], roll = () => Math.round(((f => f + (1 - f) * R())(Math.max(low, sealed ? SEAL.floor : 0))) * 100) / 100, it = { slot, tier, mod: tier >= 2 ? any(Object.keys(MODS)) : '', q: roll() };
-  if (it.mod) it.mq = roll(); if (sealed) it.sealed = 1;
+  if (it.mod) it.mq = roll(); if (tier >= RELIC) { it.mod2 = any(Object.keys(MODS).filter(m => m !== it.mod)); it.mq2 = roll(); } if (sealed) it.sealed = 1;
   if (slot === 0) it.w = any(weaponsFor(cls && (sealed || R() >= DROPS.otherClass) ? cls : any(CLASS_IDS.filter(c => c !== cls))));
   return it;
 }
 const pickOf = (R, l) => l[Math.floor(R() * l.length)];
-export const makeNeck = (R, cls, sealed) => ({ slot: NECK, tier: 3, j: pickOf(R, necksFor(cls && (sealed || R() >= DROPS.otherClass) ? cls : pickOf(R, CLASS_IDS))), ...(sealed ? { sealed: 1 } : null) });
-export const makeRing = R => ({ slot: RING, tier: 3, j: pickOf(R, RINGS) });
-export function makeLegend(R, cls, sealed) { const it = makeGear(R, 3, cls, 0, sealed, .4); it.w = legendFor(classOf(it)); return it; }
+export const makeNeck = (R, cls, sealed) => ({ slot: NECK, tier: FABLED, j: pickOf(R, necksFor(cls && (sealed || R() >= DROPS.otherClass) ? cls : pickOf(R, CLASS_IDS))), ...(sealed ? { sealed: 1 } : null) });
+export const makeRing = R => ({ slot: RING, tier: RELIC, j: pickOf(R, RINGS) });
+export function makeLegend(R, cls, sealed) { const it = makeGear(R, FABLED, cls, 0, sealed, .4); it.w = legendFor(classOf(it)); return it; }
 // Roll for something special. Returns null most of the time
 export function treasure(R, cls, odds) { const r = R(), [a, b, c] = odds; return r < a ? makeLegend(R, cls, R() < .5) : r < a + b ? makeNeck(R, cls, R() < .5) : r < a + b + c ? makeRing(R) : null; }
 // What a bot rival wears: jewelry they can use, or nothing
-export function rivalGear(R, cls, luck, gear = []) { const g = [0, 1, 2, 3, 4, 5, 6].map(i => gear[i] || null); if (R() < luck) { if (R() < .5) g[4] = { slot: 4, tier: 3, j: pickOf(R, necksFor(cls)) }; else g[5] = makeRing(R); } return g; }
+export function rivalGear(R, cls, luck, gear = []) { const g = [0, 1, 2, 3, 4, 5, 6].map(i => gear[i] || null); if (R() < luck) { if (R() < .5) g[4] = { slot: 4, tier: FABLED, j: pickOf(R, necksFor(cls)) }; else g[5] = makeRing(R); } return g; }
 export function rivalKit(R, cls, luck) {
   let r = R(); const [, fill, good] = RIVAL_KIT.find(k => (r -= k[0]) < 0) || RIVAL_KIT[0];
-  return rivalGear(R, cls, luck, [0, 1, 2, 3].map(s => { if (R() >= (s ? fill : Math.max(.6, fill))) return null; const tier = R() < good ? 2 : 1; let it; do it = makeGear(R, tier, cls, s); while (!fits(it, cls)); return it; }));
+  return rivalGear(R, cls, luck, [0, 1, 2, 3].map(s => { if (R() >= (s ? fill : Math.max(.6, fill))) return null; const tier = good[Math.floor(R() * good.length)]; let it; do it = makeGear(R, tier, cls, s); while (!fits(it, cls)); return it; }));
 }
 export const BAG = 8;
 const within = (r, q = .5) => r[0] + (r[1] - r[0]) * q, tidy = (k, v) => k === 'hp' ? Math.round(v) : Math.round(v * 100) / 100; // what you read is exactly what you get
 // The rolled lines of a piece: [{ key, v, q, text }]
-export const lines = i => !i || i.sealed || i.j ? [] : [[SLOTS[i.slot], SLOTS[i.slot].range[i.tier], i.q ?? .5], i.mod && [MODS[i.mod], MODS[i.mod].range, i.mq ?? .5]].filter(Boolean).map(([d, r, q]) => { const v = tidy(d.key, within(r, q)); return { key: d.key, v, q, text: d.show(v) }; });
+export const lines = i => !i || i.sealed || i.j ? [] : [[SLOTS[i.slot], SLOTS[i.slot].range[i.tier], i.q ?? .5], i.mod && [MODS[i.mod], MODS[i.mod].range, i.mq ?? .5], i.mod2 && [MODS[i.mod2], MODS[i.mod2].range, i.mq2 ?? .5]].filter(Boolean).map(([d, r, q]) => { const v = tidy(d.key, within(r, q)); return { key: d.key, v, q, text: d.show(v) }; });
 export const starred = i => lines(i).some(l => l.q >= STAR);
 export const itemName = i => i.sealed ? i.slot > 3 ? `Sealed ${WORN[i.slot]}` : `Sealed ${TIERS[i.tier]} ${WORN[i.slot]}` : i.j ? JEWELS[i.j].name : WEAPONS[i.w]?.legend ? WEAPONS[i.w].name : `${i.mod ? MODS[i.mod].name + ' ' : ''}${TIERS[i.tier]} ${i.w ? WEAPONS[i.w].name : SLOTS[i.slot].name}`;
 export const itemText = i => i.sealed ? 'Its powers stay hidden until you escape and break the seal' : i.j ? `${JEWELS[i.j].text}${JEWELS[i.j].cost ? '. ' + JEWELS[i.j].cost : ''}` : (i.w ? `${CLASSES[WEAPONS[i.w].cls].name} weapon. ${WEAPONS[i.w].text}. ` : '') + lines(i).map(l => l.text).join(', ');
-export const worth = i => !i ? 0 : i.sealed ? (i.slot === NECK ? SEAL.gold + 60 : SEAL.gold) : i.slot === NECK ? JEWEL_GOLD.neck : i.slot === RING ? JEWEL_GOLD.ring : WEAPONS[i.w]?.legend ? JEWEL_GOLD.legend : Math.round(TIER_GOLD[i.tier] * (.7 + .6 * (i.q ?? .5)));
+export const worth = i => !i ? 0 : i.sealed ? SEAL.gold[i.tier] : i.slot === NECK ? JEWEL_GOLD.neck : i.slot === RING ? JEWEL_GOLD.ring : WEAPONS[i.w]?.legend ? JEWEL_GOLD.legend : Math.round(TIER_GOLD[i.tier] * (.7 + .6 * (i.q ?? .5)));
 export function statsOf(gear) {
   const t = { dmg: 0, hp: 0, spd: 0, cool: 0, leech: 0, gold: 0 }; let tiers = 0;
-  for (const g of gear) if (g && !g.j) { tiers += g.tier; for (const l of lines(g)) t[l.key] += l.v; }
+  for (const g of gear) if (g && !g.j) { tiers += RANK[g.tier]; for (const l of lines(g)) t[l.key] += l.v; }
   for (const k in t) t[k] = Math.min(CAPS[k], t[k]);
   return { dmg: 1 + t.dmg, hp: t.hp, spd: 1 + t.spd, cool: 1 - t.cool, gold: 1 + t.gold, leech: t.leech, tiers };
 }
