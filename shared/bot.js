@@ -9,7 +9,7 @@ const REACH = { warden: 88, cinder: 160, fletcher: 230, snuffer: 130, lampwright
 export function botInput(w, p) {
   const armed = p.gear[0]?.w, f = p.fire, spd = Array.isArray(f.speed) ? f.speed[1] * .9 : f.speed, REACHP = armed ? Math.min(230, spd * f.life * .95) : REACH[p.cls], WANT = armed ? REACHP * .58 : RANGE[p.cls], SHOTP = armed ? spd : SHOT[p.cls];
   const s = p.bs, inp = { mx: 0, my: 0, a: p.a, b: 0 }, k = w.k, R = w.R;
-  if (s.t === undefined) Object.assign(s, { t: Math.floor(R() * 9), side: R() < .5 ? 1 : -1, skill: .5 + R() * .5, ax: 0 });
+  if (s.t === undefined) Object.assign(s, { t: Math.floor(R() * 9), side: R() < .5 ? 1 : -1, skill: .5 + R() * .5, nerve: R(), ax: 0 }); // nerve: over .55 hunts, under .25 would rather not
   s.t++;
   if (p.down) { // crawl toward whoever can help
     const m = w.mates(p).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0]; s.goal = null; if (m) { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d > 14 && los(w.map, p.x, p.y, m.x, m.y)) { inp.mx = (m.x - p.x) / d; inp.my = (m.y - p.y) / d; } } return inp;
@@ -17,7 +17,7 @@ export function botInput(w, p) {
   // --- look
   if (s.t % 6 === 0) {
     let best = null, bd = 1e9;
-    for (const o of w.players.values()) if (o.alive && !o.down && o.team !== p.team && !o.safe) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < (o.stealth ? 34 : k - (p.lastHit || -999) < 90 ? 210 : o.bot ? 85 : REACHP + 10) && d * .7 < bd && los(w.map, p.x, p.y, o.x, o.y)) { bd = d * .7; best = o; } }
+    for (const o of w.players.values()) if (o.alive && !o.down && o.team !== p.team && !o.safe) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < (o.stealth ? 34 : k - (p.lastHit || -999) < 90 ? 210 : o.bot ? (s.hunt > k ? 130 : 80) : REACHP + 10) && d * .7 < bd && los(w.map, p.x, p.y, o.x, o.y)) { bd = d * .7; best = o; } }
     for (const o of w.mobs.values()) if (o.team !== p.team && o.k !== 'bone') { const d = Math.hypot(o.x - p.x, o.y - p.y); if (MOBS[o.k].boss && p.st.tiers < (w.floor === 2 ? 99 : 7)) continue; if (d < 150 && d < bd && los(w.map, p.x, p.y, o.x, o.y)) { bd = d; best = o; } }
     if (best !== s.foe) s.react = Math.round((.5 - s.skill * .3) * TICK);
     s.foe = best; s.err = (R() - .5) * (.42 - s.skill * .26);
@@ -28,8 +28,11 @@ export function botInput(w, p) {
   const low = p.hp < p.max * .38, quiet = !foe && k - (p.lastHit || -999) > 60;
   if ((low || (quiet && p.hp < p.max * .6)) && p.dr && !p.drink && s.t % 20 === 0 && (!foe || Math.hypot(foe.x - p.x, foe.y - p.y) > 70)) inp.b |= BTN.DRINK;
 
+  // --- sizing it up: break off a fight that is being lost, and drink once out of sight
+  const rival = foe && !foe.k; if (rival && !(s.flee > k)) { const mine = p.hp * (1 + p.st.tiers * .05), theirs = foe.hp * (1 + foe.st.tiers * .05); if (p.hp < p.max * (.5 - s.nerve * .25) && theirs > mine * 1.25 && !(s.fled > k)) { s.flee = k + TICK * 5; s.fled = k + TICK * 14; s.from = { x: foe.x, y: foe.y }; s.goal = null; } }
+  const running = s.flee > k && (!s.goal || s.goal.away || s.goal.urgent);
   // --- where to go
-  if (!s.goal || s.t % (s.goal.rescue ? 10 : 30) === 0) s.goal = pickGoal(w, p, low);
+  if (!s.goal || s.t % (s.goal.rescue ? 10 : 30) === 0) s.goal = pickGoal(w, p, low, foe);
   let gx = 0, gy = 0;
   if (s.goal) {
     const d = Math.hypot(s.goal.x - p.x, s.goal.y - p.y);
@@ -51,7 +54,7 @@ export function botInput(w, p) {
     const lead = d / SHOTP * s.skill, vx = (foe.x - (s.lx ?? foe.x)) * TICK, vy = (foe.y - (s.ly ?? foe.y)) * TICK;
     s.vx = (s.vx || 0) * .8 + (s.lf === foe.id ? vx : 0) * .2; s.vy = (s.vy || 0) * .8 + (s.lf === foe.id ? vy : 0) * .2; s.lx = foe.x; s.ly = foe.y; s.lf = foe.id;
     inp.a = Math.atan2(foe.y + s.vy * lead - p.y, foe.x + s.vx * lead - p.x) + s.err;
-    if (!urgent) { const out = low ? 1.5 : 1, rr = d < want * out ? -1 : d > want * out * 1.25 ? 1 : 0; gx = Math.cos(a) * rr + Math.cos(a + 1.57) * s.side * .8; gy = Math.sin(a) * rr + Math.sin(a + 1.57) * s.side * .8; }
+    if (!urgent && !running) { const out = low ? 1.5 : 1, rr = d < want * out ? -1 : d > want * out * 1.25 ? 1 : 0; gx = Math.cos(a) * rr + Math.cos(a + 1.57) * s.side * .8; gy = Math.sin(a) * rr + Math.sin(a + 1.57) * s.side * .8; }
     if (!s.react && d < REACHP) {
       if (p.fire.charge) { if (p.ch < w.drawTime(p) * (.55 + .4 * s.skill)) inp.b |= BTN.FIRE; } else inp.b |= BTN.FIRE;
       const big = !foe.k || MOBS[foe.k]?.boss;
@@ -81,6 +84,12 @@ export function botInput(w, p) {
     const side = dx * -q + dy * c; if (Math.abs(side) > 12) continue;
     const g = (1 - d / 58) * (Math.sign(side) || 1); ex += -q * g; ey += c * g;
   }
+  for (const m of w.mobs.values()) if (m.w && m.team !== p.team) { // read the tell, if sharp enough to
+    const dx = p.x - m.x, dy = p.y - m.y, d = Math.hypot(dx, dy) || 1; if (d > 100 || 1 - m.w.t / m.w.n < .75 - s.skill * .6) continue;
+    if (m.w.k === 1) { const c = Math.cos(m.w.a), q = Math.sin(m.w.a), side = dx * -q + dy * c; if (dx * c + dy * q > 0 && Math.abs(side) < 20) { const g = Math.sign(side) || s.side; ex += -q * g; ey += c * g; } } else if (m.w.k > 2 && d < 88) { ex += dx / d; ey += dy / d; }
+  }
+  // creep up on whoever is ahead, and lie quiet when waiting
+  if (!foe && s.goal?.sneak && Math.hypot(s.goal.x - p.x, s.goal.y - p.y) < 130 && !ex && !ey) inp.b |= BTN.FOCUS;
   const dodge = .6 + s.skill * 1.3; gx += ex * dodge; gy += ey * dodge;
   if (s.jig > 0) { s.jig--; gx = Math.cos(s.t); gy = Math.sin(s.t * 1.7); }
   const l = Math.hypot(gx, gy); if (l > .15) { inp.mx = gx / Math.max(1, l); inp.my = gy / Math.max(1, l); }
@@ -88,7 +97,8 @@ export function botInput(w, p) {
 }
 const near = (w, p, r) => { let n = 0; for (const b of w.bullets.values()) if (b.tm !== p.team && b.s && Math.hypot(b.x - p.x, b.y - p.y) < r) n++; return n; };
 
-function pickGoal(w, p, low) {
+function pickGoal(w, p, low, foe) {
+  const s = p.bs, k = w.k;
   const z = w.zone, inZone = (o, m = 30) => Math.hypot(o.x - z.x, o.y - z.y) < z.r - m, dist = o => { const f = w.field(o.x, o.y), v = f[Math.floor(p.y / TILE) * MAP + Math.floor(p.x / TILE)]; return v < 0 ? 999 : v; };
   const close = (list) => { let b = null, bd = 1e9; for (const o of list) { const d = dist(o); if (d < bd) { bd = d; b = o; } } return b && { x: b.x, y: b.y, d: bd }; };
   const worth = p.gold + p.st.tiers * 25, time = w.k / TICK, left = w.rules.length - time;
@@ -99,8 +109,20 @@ function pickGoal(w, p, low) {
   if (gone) return { ...down, well: true, wait: true, urgent: true }; // their person went down, so they follow
   const led = fl && w.flues.some(f => !f.gone && f.by === p.team), tied = [...w.players.values()].some(o => o.alive && !o.bot && o.team === p.team);
   if (led) { const f = w.flues.find(f => !f.gone && f.by === p.team); return { x: f.x, y: f.y, wait: true, urgent: true }; }
+  const at = r => ({ x: (r.cx + .5) * TILE, y: (r.cy + .5) * TILE });
+  // running away: the nearest exit if one is close, otherwise the nearby room furthest from the danger
+  if (s.flee > k && !hurt) {
+    if (fl && fl.d < 22) return { ...fl, wait: true, urgent: true }; const f = s.from, o = close(w.map.rooms.map(at).filter(r => inZone(r) && Math.hypot(r.x - f.x, r.y - f.y) > Math.hypot(p.x - f.x, p.y - f.y) + 50)); if (o) return { ...o, away: true, wait: true };
+  }
+  // hunting: follow a noise, quietly for the last stretch. Someone climbing out is worth running for
+  const h = s.heard, age = h ? k - h.k : 1e9, fit = p.hp > p.max * .65, keen = s.nerve + (h?.rank === 4 ? .2 : h?.rank === 3 ? .05 : -.1) - Math.min(.35, worth / 900);
+  if (!tied && time > 35 && h && age < TICK * 7 && fit && keen > .5 && inZone(h) && !(s.bored > k)) {
+    if (Math.hypot(h.x - p.x, h.y - p.y) < 24) { s.heard = null; s.bored = k + TICK * 8; } else { const q = at(w.map.rooms.reduce((a, b) => Math.hypot(at(a).x - h.x, at(a).y - h.y) < Math.hypot(at(b).x - h.x, at(b).y - h.y) ? a : b)), d = w.field(h.x, h.y)[Math.floor(p.y / TILE) * MAP + Math.floor(p.x / TILE)], g = d >= 0 ? h : q; s.hunt = k + TICK * 3; if (dist(g) < 45) return { x: g.x, y: g.y, sneak: h.rank !== 4, hunt: true }; }
+  }
+  // lying in wait near a lit exit
+  if (!tied && fl && s.nerve > .72 && fit && left > 70 && worth < 300) { if (!s.lurk && k % 7 === p.id % 7) s.lurk = k + TICK * 18; if (s.lurk > k && fl.d < 40) { const r = w.map.rooms.reduce((a, b) => Math.hypot(at(a).x - fl.x, at(a).y - fl.y) < Math.hypot(at(b).x - fl.x, at(b).y - fl.y) ? a : b), c = { x: (r.x + 1.5) * TILE, y: (r.y + 1.5) * TILE }; s.hunt = k + TICK * 3; return { ...c, sneak: true, wait: true, d: 0 }; } }
   if (down && !tied && p.id % 3 === 0 && worth > 170 && p.hp > p.max * .6 && left > 45) return { ...down, well: true, wait: true, urgent: down.d < 4 };
-  if (fl && (!tied || left < 25) && (worth > 260 || low || left < 100 - (p.id % 5) * 12)) return { ...fl, wait: true, urgent: fl.d < 4 || left < 35 };
+  if (fl && (!tied || left < 25) && (worth > 320 + s.nerve * 200 || (low && !p.dr) || left < 190 - (p.id % 5) * 32)) return { ...fl, wait: true, urgent: fl.d < 4 || left < 35 };
   if (!inZone(p, 20)) { const c = close(w.map.rooms.map(r => ({ x: (r.cx + .5) * TILE, y: (r.cy + .5) * TILE })).filter(o => inZone(o, 50))); return { ...(c || { x: z.x, y: z.y }), urgent: true }; }
   // squadmates of a person stay with that person
   const boss = [...w.players.values()].find(o => o.alive && !o.bot && o.team === p.team);

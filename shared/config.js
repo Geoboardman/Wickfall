@@ -3,13 +3,13 @@ export const TICK = 30, DT = 1 / TICK, TILE = 16, MAP = 64;
 
 export const RAID = {
   size: 8,              // players + bots per raid
-  length: 240,          // hard end of raid
-  flueFirst: 60,        // first exits light up
-  flueEvery: 30,        // new exit wave
+  length: 420,          // hard end of raid
+  flueFirst: 120,       // first exits light up
+  flueEvery: 45,        // new exit wave
   fluesPerWave: 2,
   flueHold: 3,          // seconds standing still-ish in the flue
   chestHold: 1.1,
-  gutterStart: 35,      // the dark starts closing
+  gutterStart: 110,     // the dark starts closing
   gutterEndRadius: 70,
   gutterDps: [3, 12],   // early, late
   draughts: 2, draughtHeal: 45, draughtTime: 1.6,
@@ -17,10 +17,13 @@ export const RAID = {
 
 // Floor 2 changes these rules and keeps the rest. It starts when the first player climbs down a well.
 export const DEEP = {
-  length: 180, flueFirst: 50, flueEvery: 30, gutterStart: 25, gutterDps: [5, 16],
+  length: 210, flueFirst: 60, flueEvery: 30, gutterStart: 25, gutterDps: [5, 16],
   low: .25, seal: .65,  // no gear rolls below `low`, and more Relics are sealed
   gift: 1,              // draughts you get for going down
 };
+// Rivals who slip in mid-raid, so seven minutes never run empty: from this second until this long before the end, whenever fewer than `keep` of the rival squads are left
+export const LATE = { from: 40, until: 70, every: 8, keep: .75, most: 16 };
+export const RESTOCK = { every: 7, most: 34 }; // a cleared room out of sight fills with monsters again, up to this many in the dungeon
 export const FLOORS = [null, { name: 'The Halls' }, { name: 'The Tallow Deep' }];
 export const WELLS = { count: 2, close: 25 }; // wells open with the first flue and shut this many seconds before the end
 export const rulesFor = floor => floor === 2 ? { ...RAID, ...DEEP } : RAID;
@@ -37,7 +40,7 @@ export const SQUAD = {
   share: n => n > 1 ? SQUAD.teams[n] / SQUAD.teams[1] : 1, // fewer squads split the same dungeon, so each member's cut is smaller
 };
 // How far each sound carries, in world pixels (a screen is about 260 from you to the edge). Walls muffle, they do not block.
-export const HEAR = { step: 210, rummage: 330, chest: 380, drink: 170, tend: 220, climb: 300, death: 620, other: 600 }; // other = attacks and skills
+export const HEAR = { step: 210, rummage: 330, chest: 380, drink: 170, tend: 220, climb: 560, growl: 220, death: 620, other: 600 }; // other = attacks and skills
 export const STRIDE = 27; // pixels between footsteps. Holding the slow-down key, vanishing or crawling makes none
 export const GUTTER = {
   time: [20, 10],   // seconds before you burn out, first and second time. After that you die outright
@@ -151,6 +154,8 @@ export const BURN = { time: 3, share: .55, fever: .45 };  // seconds, and the sh
 // Chance that a piece of loot is something special instead, by how deep it lies: [legend, necklace, ring]. Depth 3 and 5 are boss rooms.
 export const TREASURE = [[.001, .003, .005], [.002, .007, .011], [.004, .015, .022], [.03, .07, .09], [.01, .025, .035], [.05, .11, .13]];
 export const BOSS_TREASURE = [.45, .8];                   // chance that a boss drops one, on top of its relics: Halls, Deep
+// How well a bot rival is equipped: [share of rivals, chance of a piece in each place, chance that piece is Fine]. Their armor shows, so you can size them up
+export const RIVAL_KIT = [[.45, .3, 0], [.37, .75, .12], [.18, 1, .6]];
 export const RIVAL_TREASURE = [.1, .25];                  // share of bot rivals who wear one. Beat them and it is yours
 
 // Weapons replace parts of a class's basic attack: anything in `fire` overrides CLASSES[cls].fire.
@@ -205,6 +210,10 @@ export function makeLegend(R, cls, sealed) { const it = makeGear(R, 3, cls, 0, s
 export function treasure(R, cls, odds) { const r = R(), [a, b, c] = odds; return r < a ? makeLegend(R, cls, R() < .5) : r < a + b ? makeNeck(R, cls, R() < .5) : r < a + b + c ? makeRing(R) : null; }
 // What a bot rival wears: jewelry they can use, or nothing
 export function rivalGear(R, cls, luck, gear = []) { const g = [0, 1, 2, 3, 4, 5, 6].map(i => gear[i] || null); if (R() < luck) { if (R() < .5) g[4] = { slot: 4, tier: 3, j: pickOf(R, necksFor(cls)) }; else g[5] = makeRing(R); } return g; }
+export function rivalKit(R, cls, luck) {
+  let r = R(); const [, fill, good] = RIVAL_KIT.find(k => (r -= k[0]) < 0) || RIVAL_KIT[0];
+  return rivalGear(R, cls, luck, [0, 1, 2, 3].map(s => { if (R() >= (s ? fill : Math.max(.6, fill))) return null; const tier = R() < good ? 2 : 1; let it; do it = makeGear(R, tier, cls, s); while (!fits(it, cls)); return it; }));
+}
 export const BAG = 8;
 const within = (r, q = .5) => r[0] + (r[1] - r[0]) * q, tidy = (k, v) => k === 'hp' ? Math.round(v) : Math.round(v * 100) / 100; // what you read is exactly what you get
 // The rolled lines of a piece: [{ key, v, q, text }]
@@ -289,17 +298,23 @@ export const CLASSES = {
 export const CLASS_IDS = Object.keys(CLASSES);
 
 export const MOBS = {
-  mite:   { name: 'Gloom mite',   hp: 28,  speed: 52, r: 6,  gold: 4,  cd: 1.5, dmg: 7,  wake: 130 },
-  censer: { name: 'Censer',       hp: 60,  speed: 14, r: 7,  gold: 9,  cd: 0.2, dmg: 6,  wake: 130 },
-  folio:  { name: 'Loose folio',  hp: 44,  speed: 34, r: 7,  gold: 7,  cd: 1.9, dmg: 7,  wake: 150 },
+  // Every attack has a tell. Learn it, dodge it, and the monster is open for a moment
+  mite:   { name: 'Gloom mite',   hp: 32,  speed: 66, r: 6,  gold: 4,  cd: 1.5, dmg: 17, wake: 135 }, // crouches, then pounces in a straight line and lies dazed
+  censer: { name: 'Censer',       hp: 70,  speed: 16, r: 7,  gold: 9,  cd: 0.2, dmg: 9,  wake: 130 }, // turning arms of smoke. Stand too close and it bursts
+  folio:  { name: 'Loose folio',  hp: 48,  speed: 36, r: 7,  gold: 7,  cd: 2.2, dmg: 11, wake: 155 }, // a fan of pages, then a second one through the gaps
+  pall:   { name: 'Pallbearer',   hp: 115, speed: 32, r: 8,  gold: 16, cd: 2.4, dmg: 13, wake: 145 }, // its coffin lid stops shots from the front. Get behind it, or bait the swing
   sexton: { name: 'The Sexton',   hp: 620, speed: 24, r: 13, gold: 90, cd: 0.1, dmg: 8,  wake: 62, boss: 1 },
   // the Tallow Deep
-  tallow:   { name: 'Tallow walker', hp: 95,   speed: 27,  r: 8,  gold: 14,  cd: 1.7, dmg: 11, wake: 140 }, // splits into two droplets
-  droplet:  { name: 'Wax droplet',   hp: 20,   speed: 74,  r: 5,  gold: 2,   cd: 1.1, dmg: 7,  wake: 170 },
-  moth:     { name: 'Wick moth',     hp: 40,   speed: 96,  r: 6,  gold: 11,  cd: 1,   dmg: 8,  wake: 165 }, // circles, then dives, trailing dust
-  weeper:   { name: 'Weeping taper', hp: 85,   speed: 0,   r: 8,  gold: 15,  cd: 1.5, dmg: 9,  wake: 150 }, // rooted, throws curling rings
+  tallow:   { name: 'Tallow walker', hp: 95,   speed: 27,  r: 8,  gold: 14,  cd: 1.7, dmg: 16, wake: 140 }, // splits into two droplets
+  droplet:  { name: 'Wax droplet',   hp: 20,   speed: 74,  r: 5,  gold: 2,   cd: 1.1, dmg: 10, wake: 170 },
+  moth:     { name: 'Wick moth',     hp: 40,   speed: 96,  r: 6,  gold: 11,  cd: 1,   dmg: 12, wake: 165 }, // circles, then dives, trailing dust
+  weeper:   { name: 'Weeping taper', hp: 85,   speed: 0,   r: 8,  gold: 15,  cd: 1.5, dmg: 12, wake: 150 }, // rooted, throws curling rings
   chandler: { name: 'The Chandler',  hp: 1050, speed: 30,  r: 13, gold: 220, cd: 0.1, dmg: 10, wake: 75, boss: 1 },
   skull:  { name: 'Skull',        hp: 26,  speed: 0,  r: 5,  gold: 0,  cd: 0.6,  dmg: 5, wake: 170 },
   double: { name: 'Paper double', hp: 50, speed: 0,  r: 6,  gold: 0,  cd: .4,  dmg: 6, wake: 170 },
   bone:   { name: 'Bone wall',    hp: 30,  speed: 0,  r: 6,  gold: 0,  cd: 9,   dmg: 0,  wake: 0 },
 };
+// Elders: a tougher version of any ordinary monster, crowned, with better loot
+export const ELDER = { chance: .14, hp: 1.9, dmg: 1.3, gold: 4 };
+export const DAZED = 1.5; // damage taken by a monster that has just missed
+export const TELLS = ['', 'line', 'fan', 'cone', 'burst'];

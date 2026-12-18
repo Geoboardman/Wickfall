@@ -1,4 +1,4 @@
-import { TICK, DT, TILE, MAP, RAID, SQUAD, HEAR, MOBS, FLOORS, rulesFor, BTN, CLASSES, CLASS_IDS, SLOTS, TIERS, TIER_GOLD, PERKS, MODS, BAG, itemName, itemText, worth, WEAPONS, fits, fireOf, makeGear, lines, compare, totals, statsOf, starred, STAR, SEAL, JEWELS, WORN, NECK, RIVAL_TREASURE, rivalGear, classOf, special, placeFor } from '/shared/config.js';
+import { TICK, DT, TILE, MAP, RAID, SQUAD, HEAR, MOBS, FLOORS, rulesFor, BTN, CLASSES, CLASS_IDS, SLOTS, TIERS, TIER_GOLD, PERKS, MODS, BAG, itemName, itemText, worth, WEAPONS, fits, fireOf, makeGear, lines, compare, totals, statsOf, starred, STAR, SEAL, JEWELS, WORN, NECK, RIVAL_TREASURE, rivalGear, rivalKit, ELDER, classOf, special, placeFor } from '/shared/config.js';
 import { loadProfile, apply, enter, settle, makeStock, price, cap, nextCost, scrapOf, IMPROVE, STASH, vault } from '/shared/stash.js';
 import { makeMap, movePlayer, stepBullet, solid, los } from '/shared/map.js';
 import { Room } from '/shared/sim.js';
@@ -15,7 +15,7 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 // Both give the Game the same messages, so solo and online run identical client code.
 class LocalLink {
   constructor(seats, watch) {
-    this.room = new Room({ seed: (Math.random() * 1e9) | 0, seats }); this.local = true;
+    this.room = new Room({ seed: (Math.random() * 1e9) | 0, seats, late: true }); this.local = true;
     const ps = [...this.room.players.values()]; this.id = (ps.find(p => !p.bot) || ps[0]).id; if (watch) this.room.watch(this.id);
   }
   start(g) { g.receive(this.room.hello(this.id)); }
@@ -91,7 +91,7 @@ class Game {
     if (who === this.id) return void play(n, n === 'step' ? .13 : n === 'rummage' ? .4 : .55);
     const clear = los(this.map, me.x, me.y, x, y), ours = team === this.self.team, vol = (1 - d / far) ** 1.2 * (clear ? 1 : .72) * (ours ? .35 : n === 'step' || n === 'rummage' ? 1.15 : .7);
     play(n, Math.max(.03, vol), { pan: Math.max(-.95, Math.min(.95, dx / 170)), cut: clear ? 12000 - d / far * 8000 : 1100 - d / far * 600 });
-    if (who && !ours && !clear && (cues || moth)) { const a = Math.atan2(y - me.y, dx), k = n === 'step' ? 'step' : n === 'rummage' || n === 'chest' ? 'loot' : 'fight', old = this.cues.find(c => c.k === k && Math.abs(Math.atan2(Math.sin(c.a - a), Math.cos(c.a - a))) < .4); if (old) { old.a = a; old.t = .9; } else this.cues.push({ a, k, t: .9 }); }
+    if (who && !ours && !clear && (cues || moth || n === 'climb')) { const a = Math.atan2(y - me.y, dx), k = n === 'climb' ? 'climb' : n === 'step' ? 'step' : n === 'rummage' || n === 'chest' ? 'loot' : 'fight', old = this.cues.find(c => c.k === k && Math.abs(Math.atan2(Math.sin(c.a - a), Math.cos(c.a - a))) < .4); if (old) { old.a = a; old.t = .9; } else this.cues.push({ a, k, t: .9 }); }
   }
   puff(x, y, c, n) { if (calm) n = Math.ceil(n / 3); for (let i = 0; i < n && this.fx.length < 400; i++) { const a = Math.random() * TAU, v = 15 + Math.random() * 60; this.fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: .25 + Math.random() * .3, c }); } }
   ring(x, y, r, c) { this.fx.push({ x, y, r, ring: true, l: .3, L: .3, c, vx: 0, vy: 0 }); }
@@ -156,9 +156,9 @@ class Game {
     if (vd === 'up') px('#7fe08a', [[2, 0, 1, 1], [1, 1, 3, 1], [0, 2, 5, 1], [2, 3, 1, 3]]); if (vd === 'down') px('#e0606a', [[2, 5, 1, 1], [1, 4, 3, 1], [0, 3, 5, 1], [2, 0, 1, 3]]); if (vd === 'mix') px('#ffd95a', [[2, 1, 1, 1], [1, 2, 3, 1], [0, 3, 5, 1], [1, 4, 3, 1], [2, 5, 1, 1]]);
      const whose = sl > 3 ? JEWELS[wp]?.cls : WEAPONS[wp]?.cls; if (whose && whose !== this.self.cls) { g.fillStyle = '#14060e'; g.fillRect(X + 2, Y + 2, 5, 5); g.fillStyle = CLASSES[whose].color; g.fillRect(X + 3, Y + 3, 3, 3); }; } }
     // bodies, sorted by depth
-    const bodies = []; if (!this.done) bodies.push({ y, d: () => me.down ? this.flame(g, this.self, x - cx, y - cy, true, me.down[1], me.down[2], this.flash.has(this.id)) : this.hero(g, this.self, x - cx, y - cy, this.demo ? me.a || this.demoAim() : this.aim, me.fl, Math.hypot(this.pred.x - this.prev.x, this.pred.y - this.prev.y) > .4, this.flash.has(this.id), me.ch * 24 / me.chm, true, null, me.gear[0]?.w, me.gear[0]?.tier, me.gear[4]?.j) });
-    for (const e of this.lerpEnts('p', this.rk)) { const r = this.roster.get(e[0]); bodies.push({ y: e[2], d: () => e[9] ? this.flame(g, r, e[1] - cx, e[2] - cy, r.team === this.self.team, e[9], e[10], this.flash.has(e[0])) : this.hero(g, r, e[1] - cx, e[2] - cy, e[3], e[5], e[6], this.flash.has(e[0]), 0, r.team === this.self.team, e[4], e[7], e[8], e[11]) }); if (e[11] && !(e[5] & 2)) lit.push([e[1], e[2], 24, gemOf(e[11])]); if (!(e[5] & 2)) lit.push([e[1], e[2], e[9] ? 50 : 34, CLASSES[r.cls].color]); }
-    for (const m of this.lerpEnts('m', this.rk)) { bodies.push({ y: m[3], d: () => { const s = sprite(m[1]), X = m[2] - cx | 0, Y = m[3] - cy | 0, hov = m[1] === 'bone' ? 0 : Math.sin(now * 5 + m[0]) * 2; g.fillStyle = '#00000066'; g.fillRect(X - (s.width >> 2), Y + (s.height >> 1) - 1, s.width >> 1, 2); g.drawImage(s, X - (s.width >> 1), Y - (s.height >> 1) + hov | 0); if (m[7]) this.fire(g, X, Y, s.width >> 1); if (m[6] === this.self.team && !['skull', 'bone'].includes(m[1])) { g.strokeStyle = '#7fd08a'; g.lineWidth = 1; g.beginPath(); g.ellipse(X + .5, Y + (s.height >> 1), 8, 3, 0, 0, TAU); g.stroke(); } if (m[5] < 100 && m[1] !== 'bone') this.bar(g, X, Y - (s.height >> 1) - 6, m[5], MOBS[m[1]].boss ? 30 : 12, '#ff5d7c'); } }); if (m[1] !== 'bone') lit.push([m[2], m[3], 26, '#ff5d7c']); }
+    const bodies = []; if (!this.done) bodies.push({ y, d: () => me.down ? this.flame(g, this.self, x - cx, y - cy, true, me.down[1], me.down[2], this.flash.has(this.id)) : this.hero(g, this.self, x - cx, y - cy, this.demo ? me.a || this.demoAim() : this.aim, me.fl, Math.hypot(this.pred.x - this.prev.x, this.pred.y - this.prev.y) > .4, this.flash.has(this.id), me.ch * 24 / me.chm, true, null, me.gear[0]?.w, me.gear[0]?.tier, me.gear[4]?.j, (me.gear[1]?.tier || 0) * 4 + (me.gear[2]?.tier || 0)) });
+    for (const e of this.lerpEnts('p', this.rk)) { const r = this.roster.get(e[0]); bodies.push({ y: e[2], d: () => e[9] ? this.flame(g, r, e[1] - cx, e[2] - cy, r.team === this.self.team, e[9], e[10], this.flash.has(e[0])) : this.hero(g, r, e[1] - cx, e[2] - cy, e[3], e[5], e[6], this.flash.has(e[0]), 0, r.team === this.self.team, e[4], e[7], e[8], e[11], e[12]) }); if (e[11] && !(e[5] & 2)) lit.push([e[1], e[2], 24, gemOf(e[11])]); if (!(e[5] & 2)) lit.push([e[1], e[2], e[9] ? 50 : 34, CLASSES[r.cls].color]); }
+    for (const m of this.lerpEnts('m', this.rk)) { bodies.push({ y: m[3], d: () => { const s = sprite(m[1]), X = m[2] - cx | 0, Y = m[3] - cy | 0, hov = m[1] === 'bone' ? 0 : Math.sin(now * 5 + m[0]) * 2; g.fillStyle = '#00000066'; g.fillRect(X - (s.width >> 2), Y + (s.height >> 1) - 1, s.width >> 1, 2); g.drawImage(s, X - (s.width >> 1), Y - (s.height >> 1) + hov | 0); if (m[11] & 1) { const T = Y - (s.height >> 1) + hov - 4 | 0; g.strokeStyle = '#ffcf4a'; g.lineWidth = 1; g.beginPath(); g.ellipse(X + .5, Y + (s.height >> 1), (s.width >> 1) + 2, 3.5, 0, 0, TAU); g.stroke(); g.fillStyle = '#14060e'; g.fillRect(X - 5, T - 1, 11, 6); g.fillStyle = '#ffcf4a'; g.fillRect(X - 4, T + 2, 9, 2); for (const u of [-4, 0, 4]) g.fillRect(X + u, T, 1, 2); } if (m[11] & 2) for (let i = 0; i < 3; i++) { const u = now * 5 + i * TAU / 3; g.fillStyle = '#fff3b0'; g.fillRect(X + Math.cos(u) * 8 | 0, Y - (s.height >> 1) - 3 + Math.sin(u) * 3 | 0, 2, 2); } if (m[1] === 'pall' && !(m[11] & 2)) { g.save(); g.translate(X, Y); g.rotate(m[4]); g.fillStyle = '#110d14'; g.fillRect(9, -10, 6, 20); g.fillStyle = '#946038'; g.fillRect(10, -9, 4, 18); g.fillStyle = '#c9a256'; g.fillRect(11, -5, 2, 10); g.restore(); } if (m[7]) this.fire(g, X, Y, s.width >> 1); if (m[6] === this.self.team && !['skull', 'bone'].includes(m[1])) { g.strokeStyle = '#7fd08a'; g.lineWidth = 1; g.beginPath(); g.ellipse(X + .5, Y + (s.height >> 1), 8, 3, 0, 0, TAU); g.stroke(); } if (m[5] < 100 && m[1] !== 'bone') this.bar(g, X, Y - (s.height >> 1) - 6, m[5], MOBS[m[1]].boss ? 30 : 12, '#ff5d7c'); } }); if (m[1] !== 'bone') lit.push([m[2], m[3], 26, '#ff5d7c']); }
     bodies.sort((a, b) => a.y - b.y).forEach(b => b.d());
     for (const p of this.fx) { if (p.ring) { const t = 1 - p.l / p.L; g.globalAlpha = 1 - t; g.strokeStyle = p.c; g.lineWidth = 2; g.beginPath(); g.arc(p.x - cx, p.y - cy, p.r * (.3 + t * .7), 0, TAU); g.stroke(); g.globalAlpha = 1; } else { g.fillStyle = p.c; g.fillRect(p.x - cx | 0, p.y - cy | 0, p.l > .25 ? 2 : 1, p.l > .25 ? 2 : 1); } p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .94; p.vy *= .94; p.l -= dt; } this.fx = this.fx.filter(p => p.l > 0);
 
@@ -176,13 +176,14 @@ class Game {
     for (const b of this.bul.values()) {
       const bx = b.px + (b.x - b.px) * al, by = b.py + (b.y - b.py) * al; if (!vis(bx, by) || !los(this.map, x, y, bx, by)) continue; drawShot(g, b, bx - cx, by - cy, b.tm !== this.self.team);
     }
+    for (const m of this.lerpEnts('m', this.rk)) this.tell(g, m, cx, cy);
     if (this.focus && !this.done) { g.fillStyle = '#fff'; g.fillRect(x - cx - 2 | 0, y - cy - 2 | 0, 5, 5); g.fillStyle = '#ff2d55'; g.fillRect(x - cx - 1 | 0, y - cy - 1 | 0, 3, 3); }
     for (const q of this.nums) { q.t += dt; digits(g, q.v, q.x - cx | 0, q.y - cy - q.t * 22 | 0, q.c); } this.nums = this.nums.filter(q => q.t < .7);
     if (me.down && !this.demo && !this.done) { g.fillStyle = '#0c060a66'; g.fillRect(0, 0, W, H); }
     if (this.hurtT && !this.demo) { g.fillStyle = `rgba(200,30,50,${this.hurtT / 40})`; g.fillRect(0, 0, W, H); }
     if (this.fade > 0) { g.globalAlpha = Math.min(1, this.fade); g.fillStyle = '#0a0608'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; this.fade -= dt * .9; }
     if (this.demo) return;
-    for (const c of this.cues) { c.t -= dt; g.globalAlpha = Math.max(0, Math.min(1, c.t * 1.6)); g.strokeStyle = '#14060e'; g.lineWidth = 5; g.beginPath(); g.arc(x - cx, y - cy, 58, c.a - .24, c.a + .24); g.stroke(); g.strokeStyle = { step: '#e9e2c9', loot: '#ffcf4a', fight: '#ff5d7c' }[c.k]; g.lineWidth = 3; g.beginPath(); g.arc(x - cx, y - cy, 58, c.a - .22, c.a + .22); g.stroke(); g.globalAlpha = 1; } this.cues = this.cues.filter(c => c.t > 0);
+    for (const c of this.cues) { c.t -= dt; g.globalAlpha = Math.max(0, Math.min(1, c.t * 1.6)); g.strokeStyle = '#14060e'; g.lineWidth = 5; g.beginPath(); g.arc(x - cx, y - cy, 58, c.a - .24, c.a + .24); g.stroke(); g.strokeStyle = { climb: '#fff3b0', step: '#e9e2c9', loot: '#ffcf4a', fight: '#ff5d7c' }[c.k]; g.lineWidth = 3; g.beginPath(); g.arc(x - cx, y - cy, 58, c.a - .22, c.a + .22); g.stroke(); g.globalAlpha = 1; } this.cues = this.cues.filter(c => c.t > 0);
     // pointers to lit flues
     for (const [, fx, fy, st, dn] of [...L.f.map(f => [...f, 0]), ...(L.w || []).map(w => [...w, 0, 1]), ...L.p.filter(p => p[9] && this.roster.get(p[0]).team === this.self.team).map(p => [p[0], p[1], p[2], 0, 2])]) { if (st === 2) continue; const X = fx - cx, Y = fy - cy; if (X > 12 && Y > 12 && X < W - 12 && Y < H - 12) continue; const a = Math.atan2(fy - y, fx - x), k = Math.min((W / 2 - 16) / Math.abs(Math.cos(a)), (H / 2 - 16) / Math.abs(Math.sin(a))), px = W / 2 + Math.cos(a) * k, py = H / 2 + Math.sin(a) * k; g.save(); g.translate(px | 0, py | 0); g.rotate(a); g.fillStyle = '#1a0a08'; g.beginPath(); g.moveTo(9, 0); g.lineTo(-6, -7); g.lineTo(-6, 7); g.fill(); g.fillStyle = dn === 2 ? (Math.sin(now * 9) > 0 ? '#ff5a3a' : '#ffb13d') : dn ? '#6fd6c4' : '#ffe07a'; g.beginPath(); g.moveTo(6, 0); g.lineTo(-4, -4); g.lineTo(-4, 4); g.fill(); g.restore(); }
     if (me.hold && !this.done) { const t = me.hold / (TICK * (me.hf ? this.rules.flueHold : this.rules.chestHold)); this.bar(g, x - cx | 0, y - cy - 20 | 0, t * 100, 24, me.hf === 2 ? '#6fd6c4' : '#ffe07a'); }
@@ -199,14 +200,25 @@ class Game {
     g.lineWidth = 2; g.strokeStyle = '#14060e'; g.beginPath(); g.arc(X + .5, Y, 15, 0, TAU); g.stroke(); g.strokeStyle = relit ? '#ffe9a0' : ally ? '#ff8a3a' : '#ff4f6a'; g.beginPath(); g.arc(X + .5, Y, 15, -TAU / 4, -TAU / 4 + TAU * (relit || left)); g.stroke();
   }
   fire(g, X, Y, w) { const now = performance.now() / 70 | 0; for (let i = 0; i < 5; i++) { const h = (now + i * 5) % 11; g.fillStyle = h > 6 ? '#c8371f' : i % 2 ? '#ffb13d' : '#ff6a2a'; g.fillRect(X - w + (i * 7 + (now >> 3)) % (w * 2) | 0, Y + 5 - h | 0, 2, h > 6 ? 1 : 3); } }
+  // plate shows on the shoulders and tread on the feet, in the colour of their rarity, so you can size someone up before a fight
+  armor(g, X, Y, bob, arm) {
+    const C = ['', '#b9c2be', '#5fb8ee', '#ffcf4a'], p = C[arm >> 2], t = C[arm & 3], q = (c, x, y, w, h) => { g.fillStyle = '#14060e'; g.fillRect(X + x - 1, Y + y - 1, w + 2, h + 2); g.fillStyle = c; g.fillRect(X + x, Y + y, w, h); };
+    if (p) { q(p, -7, 1 - bob, 3, 3); q(p, 5, 1 - bob, 3, 3); g.fillStyle = '#ffffffa0'; g.fillRect(X - 7, Y + 1 - bob, 2, 1); g.fillRect(X + 5, Y + 1 - bob, 2, 1); } if (t) { g.fillStyle = t; g.fillRect(X - 4, Y + 7, 3, 1); g.fillRect(X + 1, Y + 7, 3, 1); g.fillRect(X - 4, Y + 6, 1, 1); g.fillRect(X + 3, Y + 6, 1, 1); }
+  }
+  // Where a monster is about to strike. It fills up, then it happens
+  tell(g, m, cx, cy) {
+    const k = m[8]; if (!k) return; const X = m[2] - cx, Y = m[3] - cy, t = m[9], a = m[10], foe = m[6] !== this.self.team, c = foe ? '255,70,80' : '127,208,138'; g.save(); g.translate(X, Y); g.rotate(a); g.lineWidth = 1; g.strokeStyle = `rgba(${c},.9)`;
+    const shape = s => { g.beginPath(); if (k === 1) g.rect(4, -7, 94 * s, 14); else if (k === 4) g.arc(0, 0, 84 * s, 0, TAU); else { const w = k === 3 ? .72 : .58, R = (k === 3 ? 84 : 110) * s; g.moveTo(0, 0); g.arc(0, 0, R, -w, w); g.closePath(); } }; shape(1); g.fillStyle = `rgba(${c},.13)`; g.fill(); g.stroke(); shape(t); g.fillStyle = `rgba(${c},.3)`; g.fill(); g.restore();
+    g.fillStyle = '#14060e'; g.fillRect(X - 2 | 0, Y - 19 | 0, 4, 9); g.fillStyle = foe ? '#ffe07a' : '#b6f0a0'; g.fillRect(X - 1 | 0, Y - 18 | 0, 2, 4); g.fillRect(X - 1 | 0, Y - 13 | 0, 2, 2);
+  }
   // a necklace glows under its wearer, in its own colour, so others can learn what they face
   aura(g, X, Y, j) { const t = performance.now() / 1000, c = gemOf(j); g.strokeStyle = c; g.lineWidth = 1; const al = g.globalAlpha; g.globalAlpha = al * (.55 + Math.sin(t * 3) * .25); g.beginPath(); g.ellipse(X + .5, Y + 7, 10 + Math.sin(t * 3), 4.5, 0, 0, TAU); g.stroke(); g.fillStyle = c; for (let i = 0; i < 4; i++) { const h = (t * 14 + i * 5) % 18; g.globalAlpha = al * (1 - h / 18); g.fillRect(X - 8 + (i * 5 + 2) % 17, Y + 6 - h | 0, 1, 2); } g.globalAlpha = al; }
-  hero(g, r, x, y, a, fl, moving, hit, ch, ally, hp, wp, wt, nk) {
+  hero(g, r, x, y, a, fl, moving, hit, ch, ally, hp, wp, wt, nk, arm = 0) {
     const now = performance.now() / 1000, X = Math.round(x), Y = Math.round(y), bob = moving ? Math.abs(Math.sin(now * 11)) * 2 | 0 : Math.sin(now * 2.4) > .6 ? 1 : 0, left = Math.cos(a) < 0, s = sprite(r.cls, hit ? '#fff6e8' : ''), up = Math.sin(a) < -.3, st = moving ? Math.sin(now * 11) : 0;
     g.globalAlpha = fl & 2 ? .35 : fl & 128 && Math.sin(now * 20) > 0 ? .55 : 1; g.fillStyle = '#00000070'; g.fillRect(X - 5, Y + 6, 11, 3); g.fillStyle = footColor[r.cls]; g.fillRect(X - 4, Y + 5 - (st > .3 ? 1 : 0), 3, 3); g.fillRect(X + 1, Y + 5 - (st < -.3 ? 1 : 0), 3, 3);
     if (nk) this.aura(g, X, Y, nk);
     if (!ally) { g.strokeStyle = '#ff4f6a'; g.lineWidth = 1; g.beginPath(); g.ellipse(X + .5, Y + 7.5, 9, 4, 0, 0, TAU); g.stroke(); }
-    if (up) this.weapon(g, r.cls, X, Y, a, ch, wp, wt); g.save(); g.translate(X, Y - 7 - bob); if (left) g.scale(-1, 1); g.drawImage(s, -7, 0); g.restore(); if (!up) this.weapon(g, r.cls, X, Y, a, ch, wp, wt);
+    if (up) this.weapon(g, r.cls, X, Y, a, ch, wp, wt); g.save(); g.translate(X, Y - 7 - bob); if (left) g.scale(-1, 1); g.drawImage(s, -7, 0); g.restore(); this.armor(g, X, Y, bob, arm); if (!up) this.weapon(g, r.cls, X, Y, a, ch, wp, wt);
     if (fl & 1) { g.strokeStyle = '#fff3c4'; g.lineWidth = 2; g.beginPath(); g.arc(X, Y, 14, a - 1.25, a + 1.25); g.stroke(); } if (fl & 16) { g.fillStyle = '#8fae4a'; g.fillRect(X - 6, Y + 4, 13, 2); } if (fl & 4) { g.fillStyle = '#e0435a'; g.fillRect(X - 1, Y - 14 - (now * 12 % 5) | 0, 3, 3); }
     if (nk) { g.fillStyle = '#14060e'; g.fillRect(X - 1, Y + 1 - bob, 3, 3); g.fillStyle = gemOf(nk); g.fillRect(X, Y + 2 - bob, 1, 1); } if (fl & 512) this.fire(g, X, Y, 6); if (fl & 1024) for (let i = 0; i < 4; i++) { const q = (now * 2.2 + i * .25) % 1; g.fillStyle = i % 2 ? '#fff3b0' : '#ffcf4a'; if (q < .5) g.fillRect(X - 9 + (i * 13 + (now * 2.2 + i * .25 | 0) * 7) % 19, Y - 8 + (i * 11 + (now * 2.2 | 0) * 5) % 16, 2, 2); }
     g.globalAlpha = 1; if (hp !== null) this.bar(g, X, Y - 13, hp, 16, ally ? '#7fd08a' : '#ff5d7c');
@@ -312,7 +324,7 @@ function cell(it, label, tip, click, alt) {
 if (!P.shop.length) P.shop = makeStock(pick);
 // ---- skills tab: every row plays its skill for real, with your weapon and your passives
 let stages = [];
-const actor = { weapon: Game.prototype.weapon, bar: Game.prototype.bar, aura: Game.prototype.aura, fire: Game.prototype.fire }, act1 = (...a) => Game.prototype.hero.apply(actor, a);
+const actor = { weapon: Game.prototype.weapon, bar: Game.prototype.bar, armor: Game.prototype.armor, aura: Game.prototype.aura, fire: Game.prototype.fire }, act1 = (...a) => Game.prototype.hero.apply(actor, a);
 function skillTab(c, L) {
   const C = me(), gun = C.worn[0], T = Object.fromEntries(totals(pick, C.worn).map(t => [t.label, t.text])), cool = statsOf(C.worn).cool; stages = [];
   const stage = k => { const v = el('canvas', { className: 'stage' }); v.setAttribute('role', 'img'); v.setAttribute('aria-label', 'Preview'); stages.push(new Preview(v, pick, k, C.perks, gun, act1, C.worn[NECK])); return v; };
@@ -360,14 +372,14 @@ function bagUI(me, force) { const k = JSON.stringify([me.gear, me.bag]); if (k =
 function toggleBag(v = $('bag').hidden) { $('bag').hidden = !v; leavePanel(); if (!v) document.activeElement?.blur(); document.body.classList.toggle('open', v); if (v) $('offer').hidden = true; if (v && game?.last?.me) bagUI(game.last.me, true); }
 function pause(v) { if (game.link.local) game.paused = v; $('pause').hidden = !v; keys.clear(); mouse.b = 0; document.body.classList.toggle('play', !v); if (v) $('resume').focus(); else document.activeElement?.blur(); }
 $('resume').onclick = () => pause(false); $('quit').onclick = () => { if (net.on) { $('pause').hidden = true; net.send({ t: 'quit' }); } else { if (trying) me().worn = P.away.gear; P.away = null; save(); home(); } };
-function demo() { const s = BOT_NAMES.slice(0, 8).map((name, i) => ({ name, cls: CLASS_IDS[(i + (Math.random() * 6 | 0)) % 6], team: i + 1, bot: true })); for (const q of s) q.gear = rivalGear(Math.random, q.cls, .35); game = new Game(new LocalLink(s, true), true); for (let i = 0; i < 240; i++) game.step(); }
+function demo() { const s = BOT_NAMES.slice(0, 8).map((name, i) => ({ name, cls: CLASS_IDS[(i + (Math.random() * 6 | 0)) % 6], team: i + 1, bot: true })); for (const q of s) q.gear = rivalKit(Math.random, q.cls, .35); game = new Game(new LocalLink(s, true), true); for (let i = 0; i < 240; i++) game.step(); }
 function show(what) { toggleBag(false); $('offer').hidden = true; for (const i of ['menu', 'hud', 'lobby', 'end', 'pause', 'lost']) $(i).hidden = !what.includes(i); document.body.classList.toggle('play', what === 'hud'); }
 function home() { game?.link.close(); show('menu'); menu(); if (sel) $('acts').scrollIntoView({ block: 'center' }); demo(); }
 function begin(link) { game?.link.close(); game = new Game(link, false); game.onEnd = finish; show('hud'); }
 function solo() {
   wake(); mode = 'solo'; sel = null; const gear = enter(P, pick); save();
   const trio = $('trio').checked, n = trio ? SQUAD.teams[3] * 3 : SQUAD.teams[1], names = [...BOT_NAMES].sort(() => Math.random() - .5), others = CLASS_IDS.filter(c => c !== pick).sort(() => Math.random() - .5);
-  const seats = Array.from({ length: n }, (_, i) => i ? { name: names[i], cls: others[i % 5], team: trio ? (i / 3 | 0) + 1 : i + 1, bot: true, sk: [Math.random() < .4 ? 'x' : 'q', 'e'], perks: Object.keys(PERKS[others[i % 5]]).sort(() => Math.random() - .5).slice(0, 2), gear: rivalGear(Math.random, others[i % 5], trio && i < 3 ? 0 : RIVAL_TREASURE[0], Math.random() < .6 ? [(() => { let w; do w = makeGear(Math.random, 1, others[i % 5], 0); while (!fits(w, others[i % 5])); return w; })()] : []) } : { name: 'You', cls: pick, team: 1, sk: loadout(pick), perks: me().perks, gear });
+  const seats = Array.from({ length: n }, (_, i) => i ? { name: names[i], cls: others[i % 5], team: trio ? (i / 3 | 0) + 1 : i + 1, bot: true, sk: [Math.random() < .4 ? 'x' : 'q', 'e'], perks: Object.keys(PERKS[others[i % 5]]).sort(() => Math.random() - .5).slice(0, 2), gear: rivalKit(Math.random, others[i % 5], trio && i < 3 ? 0 : RIVAL_TREASURE[0]) } : { name: 'You', cls: pick, team: 1, sk: loadout(pick), perks: me().perks, gear });
   begin(new LocalLink(seats));
 }
 function finish(r) {

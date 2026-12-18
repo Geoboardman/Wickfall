@@ -18,6 +18,7 @@ const P = {
   moth: { k: '#1a1418', g: '#8c7a6a', G: '#c9b79a', d: '#5c4a44', e: '#ffd23a', o: '#ff8a2a' },
   weeper: { k: '#2a1a12', w: '#f3e3b8', W: '#d9b978', d: '#a8803f', e: '#3a1a0c', o: '#ff8a2a', y: '#fff3b0', b: '#5b8fa8' },
   chandler: { k: '#1c100c', a: '#5a2c1e', A: '#84432a', w: '#f3e3b8', W: '#d9b978', e: '#ffd23a', o: '#ff8a2a', y: '#fff3b0', m: '#7d848c', M: '#b4bcc4', d: '#a8803f' },
+  pall: { k: '#110d14', h: '#3a3040', H: '#574a60', w: '#e9e2c9', e: '#ff5a3a', b: '#6b4226', B: '#946038', m: '#c9a256' },
   dummy: { k: '#1a1013', s: '#d9b36a', S: '#a87f3e', w: '#6b4226', r: '#c8371f' },
   chest: { k: '#170f0c', b: '#6b4226', B: '#946038', m: '#c9a256', e: '#fff0b0' },
 };
@@ -39,6 +40,7 @@ const S = {
   moth: ['.kk..........kk.', 'kGgk..o..o..kgGk', 'kGGgk.k..k.kgGGk', 'kGeGgkkddkkgGeGk', 'kGGGgkdGGdkgGGGk', '.kGGgkeddekgGGk.', '..kggkdGGdkggk..', '...kkkddddkkk...', '..kgGkdGGdkGgk..', '..kGgk.kk.kgGk..', '...kk......kk...'],
   weeper: ['......oy......', '......oy......', '.....kyok.....', '.....kkkk.....', '....kwwwWk....', '...kwwwwWWk...', '...kwkwwkWk...', '...kebwwebk...', '...kwbwwbWk...', '..kwwbwwbWWk..', '..kwwwkkwWWk..', '..kwwwwwwWWk..', '.kwwWwwwWWWdk.', '.kwwWwwwWWddk.', 'kwwWWWWWWWdddk', 'kkkkkkkkkkkkkk'],
   chandler: ['..o...o...oo...o...o....', '..y...y...yy...y...y....', '..w...w...ww...w...w....', '..w...w...ww...w...w....', '.mmmmmmmmmmmmmmmmmmm....', '...k....kkkkkk....k.....', '......kkwwwwwwkk........', '.....kwwwwwwwwWWk.......', '.....kwkkwwwkkwWk.......', '.....kwkekwkekwWk....kk.', '.....kwwwwwwwwWWk...kMMk', '......kwkwkwkwWk....kMmk', '....kkkkwwwwwWkkkk..kmmk', '...kAAaakkkkkkaaAAk.kMk.', '..kAAaaaaAAaaaaaAAakMk..', '.kAAakaaaAAaaaakaAakk...', '.kAak.kaaAAaaak.kaak....', '.kwwk.kaaAAaaak.kwwk....', '.kwWk.kaaAAaaak.kwWk....', '..kk.kAaaAAaaaak.kk.....', '.....kAaaAAaaaak........', '....kAAaaAAaaaaak.......', '....kdwWdkkdwWdwk.......', '....kkkkk..kkkkkk.......'],
+  pall: ['.....kkkk.....', '....kHHhhk....', '...kHHhhhhk...', '...kHkkkkhk...', '...kHkekekk...', '...kkwwwwkk...', '..kHHkwwkhhk..', '.kHHhhkkhhhhk.', 'kBBkhhhhhhkBBk', 'kBbkhhmmhhkbBk', 'kBbkhhmmhhkbBk', 'kkkkhhhhhhkkkk', '...khhkkhhk...', '..kHhhkkhhhk..', '..kkkkkkkkkk..'],
   dummy: ['....kkkkkk....', '...kssssSSk...', '...ksksksSk...', '...kssssSSk...', '....kkkkkk....', '.kkkssssSSkkk.', 'kwwksrrrsSkwwk', '.kkksrsrsSkkk.', '...ksrrrsSk...', '...kssssSSk...', '....kkkkkk....', '.....kwwk.....', '.....kwwk.....', '.....kwwk.....', '....kwwwwk....', '....kkkkkk....'],
   chest: ['.kkkkkkkkkkkk.','kBBBBBmmBBBBbk','kBBBBBmmBBBbbk','kmmmmmmmmmmmmk','kkkkkkeekkkkkk','kBBBBkeekBBBbk','kBBBBBmmBBBbbk','kbbbbbmmbbbbbk','kmbbbbbbbbbbmk','.kkkkkkkkkkkk.'],
   chestOpen: ['.kkkkkkkkkkkk.','kbbbbbbbbbbbbk','kkkkkkkkkkkkkk','k............k','kkkkkkkkkkkkkk','kBBBBkmmkBBBbk','kBBBBBmmBBBbbk','kbbbbbmmbbbbbk','kmbbbbbbbbbbmk','.kkkkkkkkkkkk.'],

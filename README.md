@@ -52,6 +52,8 @@ The client sends buttons and bag commands, and receives a snapshot of what that 
 
 Add `?vault` to the address (with no server, `?vault` on the hosted page works too) to play with one of every necklace, ring and super rare weapon. Nothing there is saved.
 
+`node tools/pace.js 40` shows how a raid unfolds with only bots: who is left each minute, what kills them, and how often rivals meet. Raid length, latecomers (`LATE`), refilling rooms (`RESTOCK`) and monster damage (`MOBS`, `ELDER`) are in `shared/config.js`.
+
 `node tools/powers.js 70 piper` plays bot raids with and without each special piece, to find ones that are too strong or too weak. Necklaces and rings live in `JEWELS`, super rare weapons in `WEAPONS` (marked `legend`), and how often they drop in `TREASURE`, all in `shared/config.js`.
 
 ## Playing with friends

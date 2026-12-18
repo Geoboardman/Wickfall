@@ -174,4 +174,19 @@ t('jewelry places: two rings, never two alike, saves from before have room, and 
   for (const id of CLASS_IDS) { const V = vault().chars[id]; assert(V.stash.length <= cap(V)); }
 });
 t('special finds are rare upstairs, likelier from bosses and the Deep', () => { const rate = d => { let n = 0; for (let i = 0; i < 20000; i++) n += !!treasure(Math.random, 'piper', TREASURE[d]); return n / 20000; }; assert(rate(0) < .02 && rate(1) < .05 && rate(2) < .09 && rate(4) > rate(2) && rate(3) > .12 && rate(5) > rate(3)); });
+// ---- monsters with tells, rivals that listen, longer raids
+const den = (k, gap, o) => { const g = arena('lampwright', null); g.f.alive = false; g.p.hp = g.p.max = 5000; const m = g.r.addMob(k, g.p.x + gap, g.p.y, 0, o); return { ...g, m }; };
+t('every Halls monster shows its attack first, hits hard if you stand there, and is open after a miss', () => {
+  for (const [k, gap] of [['mite', 60], ['folio', 70], ['pall', 45], ['censer', 40]]) {
+    let g = den(k, gap), told = 0; for (let i = 0; i < 150 && !g.m.w; i++) { g.go(1); g.m.t += 0; } assert(g.m.w, k + ' gives a tell'); told = g.r.snapshot(g.p.id).m.find(m => m[0] === g.m.id); assert(told[8] > 0, k); const wait = g.m.w.t, hp = g.p.hp; assert(wait >= 9, k + ' gives time to react'); g.go(wait + 50); assert(hp - g.p.hp >= 8, `${k} hurts: ${hp - g.p.hp}`);
+  }
+  let g = den('mite', 60); while (!g.m.w) g.go(1); g.p.y += 40; const hp = g.p.hp; g.go(26); assert.equal(g.p.hp, hp, 'a step aside dodges the pounce'); assert(g.m.daze > 0); g.m.hp = 100; g.r.hurt(g.m, 10, g.p); assert.equal(g.m.hp, 85);
+});
+t('a Pallbearer stops shots from the front, not from behind', () => { const hit = side => { const g = den('pall', 45); g.m.nx = 1e9; g.m.a = Math.PI; g.go(1); const h = g.m.hp; g.r.shoot({ id: g.p.id, team: 1, x: g.m.x - 30 * side, y: g.m.y }, { a: side > 0 ? 0 : Math.PI, s: 300, l: 30, d: 10 }); g.go(5); return h - g.m.hp; }; assert.equal(hit(1), 0); assert(hit(-1) > 0); });
+t('elders are tougher and always leave gear', () => { const g = den('folio', 60), a = g.r.addMob('folio', g.p.x, g.p.y, 0, { elder: 1 }); assert(a.hp > g.m.hp * 1.5); g.r.hurt(a, 9999, g.p); assert([...g.r.items.values()].some(i => i.k === 'gear' && i.tier >= 2)); });
+t('bots hear through walls, roughly, and sneaking makes no sound', () => { const r = new Room({ seed: 5, seats: [{ name: 'me', cls: 'snuffer', team: 1 }, { name: 'b', cls: 'piper', team: 2, bot: true }] }), [p, b] = [...r.players.values()]; r.mobs.clear(); r.chests.length = 0; b.x = p.x + 180; b.y = p.y; b.bs = {}; for (let i = 0; i < 20; i++) { b.alive = true; b.safe = 99; r.input(p.id, I({ mx: i % 10 < 5 ? 1 : -1, b: BTN.FOCUS })); r.tick(); b.x = p.x + 170; } assert(!b.bs.heard); r.noise(p, 'climb'); assert.equal(b.bs.heard.rank, 4); assert(Math.hypot(b.bs.heard.x - p.x, b.bs.heard.y - p.y) < 120); });
+t('long raids stay alive: rivals arrive unseen, and cleared rooms fill again', () => {
+  const r = new Room({ late: true, seed: 8, seats: [{ name: 'me', cls: 'warden', team: 1 }, { name: 'b', cls: 'piper', team: 2, bot: true }] }), p = [...r.players.values()][0]; r.mobs.clear(); for (let i = 0; i < TICK * 75; i++) { const n = r.players.size; p.hp = p.max; p.safe = 9; r.tick(); if (r.players.size > n) { const q = [...r.players.values()].at(-1); assert(Math.hypot(q.x - p.x, q.y - p.y) > 280); assert(q.bot && q.team !== 1); } } assert(r.players.size >= 4); assert([...r.mobs.values()].filter(m => m.team === 0).length > 5);
+  const quiet = new Room({ seed: 8, seats: [{ name: 'me', cls: 'warden', team: 1 }] }), q = [...quiet.players.values()][0]; for (let i = 0; i < TICK * 75; i++) { q.hp = q.max; q.safe = 9; quiet.tick(); } assert.equal(quiet.players.size, 1);
+});
 console.log(n + ' checks passed');
