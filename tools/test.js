@@ -1,6 +1,6 @@
 // node tools/test.js  -> rules that must never break
 import assert from 'node:assert/strict'; import { Room } from '../shared/sim.js'; import { CLASSES, CLASS_IDS, BTN, BAG, TICK, TILE, PERKS, WEAPONS, GUTTER, SQUAD, HEAR, weaponsFor, makeGear, fits, lines, statsOf, compare, CAPS, SEAL, SLOTS, worth, totals, HEAVY, JEWELS, RINGS, necksFor, legendFor, classOf, placeFor, treasure, TREASURE, itemName, itemText, makeNeck, makeRing, makeLegend, compare as cmp } from '../shared/config.js'; import { los, field, makeMap } from '../shared/map.js';
-import { loadProfile, act, apply, price, makeStock, publicProfile, buySpace, enter, settle, cap, vault, scrapOf } from '../shared/stash.js';
+import { loadProfile, act, apply, price, makeStock, publicProfile, buySpace, enter, settle, cap, vault, scrapOf, precious } from '../shared/stash.js';
 import { duel } from './duel.js';
 const I = (o = {}) => ({ s: ++I.n, mx: 0, my: 0, a: 0, b: 0, ...o }); I.n = 0;
 const solo = (cls, o = {}) => { const r = new Room({ seed: o.seed || 5, seats: [{ name: 'me', cls, team: 1, ...o }, { name: 'foe', cls: 'warden', team: 2 }] }); const [p, f] = [...r.players.values()]; r.mobs.clear(); p.safe = f.safe = 0; return { r, p, f, go(n, i) { while (n--) { r.input(p.id, I(i)); r.tick(); } } }; };
@@ -225,4 +225,13 @@ t('a heavy smashes a block, the mirror and a Pallbearer, but not a perfect block
 t('holding fire slows you, holding a block wears it out', () => { const walk = b => { const g = arena('piper', null); const x = g.p.x; g.go(20, { mx: -1, a: 1.5, b }); return x - g.p.x; }; const r = walk(BTN.FIRE) / walk(0); assert(Math.abs(r - .76) < .03, 'ratio ' + r); const g = face('warden'); g.go(TICK * 7, { b: BTN.DODGE }); assert(g.p.gm < 12); });
 t('thinking beats holding the trigger', () => { let w = 0, n = 0; for (const c of CLASS_IDS) for (let i = 0; i < 24; i++) { w += duel(c, c, 900 + i, 0, 1).win; n++; } assert(w / n > .52, `${Math.round(w / n * 100)}%`); });
 t('a big pile of loot spreads out, and never through a wall', () => { const g = arena('piper', null), c = g.r.map.boss, x = (c.cx + .5) * 16, y = (c.cy + .5) * 16; for (let i = 0; i < 14; i++) g.r.drop(x, y, { k: 'gear', slot: 1, tier: 2, q: .5, mod: '' }); const l = [...g.r.items.values()].filter(i => i.k === 'gear'); assert.equal(l.length, 14); l.forEach((a, i) => l.slice(i + 1).forEach(b => assert(Math.hypot(a.x - b.x, a.y - b.y) >= 16.9))); assert(l.every(i => los(g.r.map, x, y, i.x, i.y))); });
+t('good gear is never sold or melted by accident', () => {
+  const P = loadProfile(null, 'piper'), c = P.chars.piper, gold = { slot: 1, tier: 4, q: .5, mod: 'stout', mq: .5, mod2: 'swift', mq2: .5 }, hal = { slot: 2, tier: 3, q: .5, mod: 'stout', mq: .5 }, dull = { slot: 1, tier: 1, q: .5, mod: '' }, seal = { ...hal, sealed: 1 }, star = { slot: 3, tier: 2, q: .98, mod: 'stout', mq: .5 };
+  assert([gold, hal, seal, star].every(precious)); assert(!precious(dull) && !precious(null) && !precious({ ...star, q: .5 }));
+  const o = x => apply(P, { cls: 'piper', ...x }); c.haul = [gold, dull, hal, seal, star];
+  assert(!o({ do: 'act', from: 'haul', i: 0, what: 'sell' })); assert(!o({ do: 'act', from: 'haul', i: 0, what: 'melt' })); assert(o({ do: 'all', what: 'melt' })); assert.deepEqual(c.haul, [gold, hal, seal, star]);
+  c.stash = Array.from({ length: cap(c) }, () => ({ ...dull })); c.haul.push({ ...dull }); const g = P.gold; assert(o({ do: 'clear' })); assert.equal(c.haul.length, 4); assert(P.gold > g); enter(P, 'piper'); assert.equal(c.haul.length, 4);
+  settle(P, 'piper', { out: true, gold: 0, value: 0, worn: [], bagged: [{ ...dull }] }); assert.equal(c.haul.length, 5);
+  const n = c.haul.findIndex(x => x.tier === 4); assert(o({ do: 'act', from: 'haul', i: n, what: 'sell', sure: 1 })); assert(!c.haul.some(x => x.tier === 4));
+});
 console.log(n + ' checks passed');

@@ -73,3 +73,6 @@ Add `?vault` to the address (with no server, `?vault` on the hosted page works t
 Same room name means same raid. Same squad name means same side, up to three. A named room waits until someone presses start. Empty seats are filled with bots, up to 12 players.
 
 Saves live in `profiles.json` beside the project, one per browser. Copy that file to back them up. `FAKE_LAG=100 npm start` lets you feel a slow connection on your own.
+
+## Good gear is protected
+Hallowed and better, sealed, special and star-rolled Fine pieces (`precious` in `shared/stash.js`) ask before they are sold or melted, as does anything you are wearing. The bulk buttons skip them, and when the stash is full they wait in the haul instead of being sold.
