@@ -1,5 +1,5 @@
 // Bots press the same buttons a person does. They get no extra information beyond line of sight.
-import { TICK, TILE, MAP, BTN, MOBS, HEAVY } from './config.js';
+import { TICK, TILE, MAP, BTN, MOBS, HEAVY, CAMP } from './config.js';
 import { los } from './map.js';
 
 const RANGE = { warden: 42, cinder: 115, fletcher: 150, snuffer: 62, lampwright: 115, piper: 110 };
@@ -30,11 +30,15 @@ export function botInput(w, p) {
 
   // --- sizing it up: break off a fight that is being lost, and drink once out of sight
   const rival = foe && !foe.k; if (rival && !(s.flee > k)) { const mine = p.hp * (1 + p.st.tiers * .05), theirs = foe.hp * (1 + foe.st.tiers * .05); if (p.hp < p.max * (.5 - s.nerve * .25) && theirs > mine * 1.25 && !(s.fled > k)) { s.flee = k + TICK * 5; s.fled = k + TICK * 14; s.from = { x: foe.x, y: foe.y }; s.goal = null; } }
+  // hurt, out of drink and nobody about: build a fire, or share one, and sit until whole. A noise nearby gets them up again
+  const calm = k - (p.lastHit || -999) > 60 && !foe && ![...w.players.values()].some(m => m.down && m.team === p.team), alarm = s.heard && k - s.heard.k < 45 && s.heard.rank > 2 && Math.hypot(s.heard.x - p.x, s.heard.y - p.y) < 110, inside = Math.hypot(p.x - w.zone.x, p.y - w.zone.y) < w.zone.r - 25, by = calm && inside && w.camps.length && w.campBy(p);
+  let sit = calm && inside && !s.plain && (p.cs > 0 || (by && p.hp < p.max * .93 && !alarm));
+  if (calm && inside && !sit && !by && !alarm && p.ck && !p.dr && p.hp < p.max * .55 && s.t % 10 === 0 && w.k / TICK < w.rules.length - 50 && !w.flues.some(f => !f.gone && f.by === p.team)) { inp.b |= BTN.CAMP; sit = true; }
   const running = s.flee > k && (!s.goal || s.goal.away || s.goal.urgent);
   // --- where to go
-  if (!s.goal || s.t % (s.goal.rescue ? 10 : 30) === 0) s.goal = pickGoal(w, p, low, foe);
+  if (!sit && (!s.goal || s.t % (s.goal.rescue ? 10 : 30) === 0)) s.goal = pickGoal(w, p, low, foe);
   let gx = 0, gy = 0;
-  if (s.goal) {
+  if (s.goal && !sit) {
     const d = Math.hypot(s.goal.x - p.x, s.goal.y - p.y);
     if (d < 12 && s.goal.wait) { /* hold still on chest or flue */ }
     else if (d < 26 && los(w.map, p.x, p.y, s.goal.x, s.goal.y)) { gx = (s.goal.x - p.x) / d; gy = (s.goal.y - p.y) / d; if (d < 10) s.goal = null; }
@@ -144,7 +148,8 @@ function pickGoal(w, p, low, foe) {
   // squadmates of a person stay with that person
   const boss = [...w.players.values()].find(o => o.alive && !o.bot && o.team === p.team);
   if (boss && Math.hypot(boss.x - p.x, boss.y - p.y) > 90) return { x: boss.x, y: boss.y };
-  const it = close([...w.items.values()].filter(i => inZone(i) && w.wants(p, i) && Math.hypot(i.x - p.x, i.y - p.y) < 160 && !(i.k === 'draught' && p.dr >= 4))); if (it && it.d < 14) return it;
+  const warm = p.hp < p.max * .7 && !foe && close(w.camps.filter(c => inZone(c) && (c.team === p.team || w.sees(p, c)))); if (warm && warm.d < 14) return { ...warm, rest: true };
+  const it = close([...w.items.values()].filter(i => inZone(i) && w.wants(p, i) && Math.hypot(i.x - p.x, i.y - p.y) < 160 && !(i.k === 'draught' && p.dr >= 4) && !(i.k === 'kit' && p.ck >= CAMP.carry))); if (it && it.d < 14) return it;
   const strong = p.st.tiers >= 7;
   const ch = close(w.chests.filter(c => !c.open && inZone(c) && (c.depth < 3 || c.depth === 4 || strong))); if (ch) return { ...ch, wait: true };
   const r = w.map.rooms.filter(r => inZone({ x: r.cx * TILE, y: r.cy * TILE }, 20)); if (!r.length) return { x: z.x, y: z.y }; const q = r[Math.floor(w.R() * r.length)]; return { x: (q.cx + .5) * TILE, y: (q.cy + .5) * TILE };

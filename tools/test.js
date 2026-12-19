@@ -1,5 +1,5 @@
 // node tools/test.js  -> rules that must never break
-import assert from 'node:assert/strict'; import { Room } from '../shared/sim.js'; import { CLASSES, CLASS_IDS, BTN, BAG, TICK, TILE, PERKS, WEAPONS, GUTTER, SQUAD, HEAR, weaponsFor, makeGear, fits, lines, statsOf, compare, CAPS, SEAL, SLOTS, worth, totals, HEAVY, JEWELS, RINGS, necksFor, legendFor, classOf, placeFor, treasure, TREASURE, itemName, itemText, makeNeck, makeRing, makeLegend, compare as cmp } from '../shared/config.js'; import { los, field, makeMap } from '../shared/map.js';
+import assert from 'node:assert/strict'; import { Room } from '../shared/sim.js'; import { CAMP, CLASSES, CLASS_IDS, BTN, BAG, TICK, TILE, PERKS, WEAPONS, GUTTER, SQUAD, HEAR, weaponsFor, makeGear, fits, lines, statsOf, compare, CAPS, SEAL, SLOTS, worth, totals, HEAVY, JEWELS, RINGS, necksFor, legendFor, classOf, placeFor, treasure, TREASURE, itemName, itemText, makeNeck, makeRing, makeLegend, compare as cmp } from '../shared/config.js'; import { los, field, makeMap } from '../shared/map.js';
 import { loadProfile, act, apply, price, makeStock, publicProfile, buySpace, enter, settle, cap, vault, scrapOf, precious, undo } from '../shared/stash.js';
 import { duel } from './duel.js';
 const I = (o = {}) => ({ s: ++I.n, mx: 0, my: 0, a: 0, b: 0, ...o }); I.n = 0;
@@ -238,5 +238,19 @@ t('a sale or a melt can be undone', () => {
   const P = loadProfile(null, 'piper'), c = P.chars.piper, o = x => apply(P, { cls: 'piper', ...x }), n = c.stash.length, g = P.gold, s = P.scrap, [a, b] = c.stash; assert(!o({ do: 'undo' }));
   assert(o({ do: 'act', from: 'stash', i: 0, what: 'sell' })); assert(o({ do: 'act', from: 'stash', i: 0, what: 'melt' })); assert(o({ do: 'undo' })); assert(o({ do: 'undo' })); assert.deepEqual([P.gold, P.scrap, c.stash.length], [g, s, n]); assert.deepEqual(c.stash, [b, a]); assert(!undo(P));
   o({ do: 'act', from: 'stash', i: 0, what: 'sell' }); P.gold = 0; assert(!o({ do: 'undo' })); c.haul = [{ slot: 2, tier: 3, q: .77, mod: 'stout', mq: .5, sealed: 1 }]; assert(o({ do: 'act', from: 'haul', i: 0, what: 'sell', sure: 1 })); assert(!JSON.stringify(publicProfile(P)).includes('.77')); // a sold seal stays secret
+});
+t('a campfire heals whoever sits still by it, friend or rival', () => {
+  const mk = (c = 'piper') => { const g = arena(c, null, { gap: 200 }); g.p.hp = 40; g.p.safe = 0; g.r.mobs.clear(); return g; }, C = { b: BTN.CAMP }, set = g => { g.go(1, C); g.go(62); };
+  let g = mk(); g.go(1, C); g.go(30); assert(g.p.cs > 0 && !g.r.camps.length); g.go(2, { mx: 1 }); assert(!g.p.cs); assert.equal(g.p.ck, 1); // a step stops you and keeps the kit
+  set(g); g.r.hurt(g.p, 1, g.f); g.p.cs = 0; assert.equal(g.r.camps.length, 1); assert.equal(g.p.ck, 0); const h = g.p.hp; g.go(20); assert.equal(g.p.hp, h); g.go(160); const up = g.p.hp - h; assert(up > 20 && up < 30, 'healed ' + up);
+  g.r.hurt(g.p, 5, g.f); const h2 = g.p.hp; g.go(25); assert.equal(g.p.hp, h2); g.go(40); assert(g.p.hp > h2); const h3 = g.p.hp; g.go(30, { mx: .2 }); assert(g.p.hp <= h3 + .2); // hits and steps stop the healing
+  const a = g.r.camps[0]; g.f.x = a.x + 10; g.f.y = a.y; g.f.hp = 100; g.f.ease = 999; g.f.lastHit = -999; assert(g.r.resting(g.f)); // a rival can use your fire
+  g.r.zone.r = 1; g.go(2); assert.equal(g.r.camps.length, 0); // the dark puts it out
+  g = mk(); g.go(1, C); g.go(20); g.r.hurt(g.p, 1, g.f); g.go(60); assert.equal(g.r.camps.length, 0); assert.equal(g.p.ck, 1); // a hit stops you and keeps the kit
+  g = mk(); g.go(100, C); assert.equal(g.r.camps.length, 1, 'holding the button does not stamp out what it built'); g.go(3); g.go(40, C); assert.equal(g.r.camps.length, 0); // let go, hold again: out
+  g = mk(); set(g); g.go(30 * 31); assert.equal(g.r.camps.length, 0); g = mk('lampwright'); g.go(1, C); g.go(32); assert.equal(g.r.camps.length, 1); g.go(30 * 40); assert.equal(g.r.camps.length, 1);
+});
+t('a hurt bot with nothing to drink builds a fire and rests', () => {
+  const g = arena('piper', null, { gap: 200 }); g.r.mobs.clear(); const b = g.f, home = g.r.map.rooms[0]; b.team = 9; b.bot = true; b.max = 100; b.hp = 30; b.dr = 0; b.ck = 1; b.safe = 0; b.x = (home.cx + .5) * 16; b.y = (home.cy + .5) * 16; g.r.zone.r = 9999; let lit = 0; for (let i = 0; i < 900; i++) { g.go(1); lit = Math.max(lit, g.r.camps.length); } assert.equal(lit, 1); assert(b.hp > 80, 'bot healed to ' + b.hp);
 });
 console.log(n + ' checks passed');

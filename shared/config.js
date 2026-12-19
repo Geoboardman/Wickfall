@@ -52,7 +52,16 @@ export const HEAVY = {
   lampwright: { name: 'Glass lance',   dmg: 38, speed: 340, life: .7, r: 5, bounce: 3, pierce: 1 },
   piper:      { name: 'Full chorus',   dmg: 27, speed: 235, life: .95, r: 7, push: 130, skulls: 11 },
 };
-export const HEAR = { step: 210, rummage: 330, chest: 380, drink: 170, tend: 220, roll: 150, wind: 170, heavy: 420, climb: 560, growl: 220, death: 620, other: 600 }; // other = attacks and skills
+export const HEAR = { crackle: 240, kindle: 200, douse: 200, step: 210, rummage: 330, chest: 380, drink: 170, tend: 220, roll: 150, wind: 170, heavy: 420, climb: 560, growl: 220, death: 620, other: 600 }; // other = attacks and skills
+// The campfire: slow health for anyone who sits still beside it. Quiet it is not
+export const CAMP = {
+  kits: 1, carry: 2,      // what you start with, the most you can hold
+  set: 2, burn: 30,       // seconds to build, seconds it lasts
+  heal: 5, settle: 1,     // health a second, after this long without moving, attacking or being hit
+  reach: 34, stamp: .8,   // how close you must sit. Hold the button beside a lit fire this long to stamp it out, whoever made it
+  chest: .16,             // chance of a kit in a chest
+  lampwright: { set: 1, burn: 45 },
+};
 export const STRIDE = 27; // pixels between footsteps. Holding the slow-down key, vanishing or crawling makes none
 export const GUTTER = {
   time: [20, 10],   // seconds before you burn out, first and second time. After that you die outright
@@ -61,7 +70,7 @@ export const GUTTER = {
   burn: .22,        // seconds lost per point of damage taken while guttering
 };
 
-export const BTN = { FIRE: 1, Q: 2, E: 4, FOCUS: 8, DRINK: 16, DODGE: 32, HEAVY: 64 };
+export const BTN = { FIRE: 1, Q: 2, E: 4, FOCUS: 8, DRINK: 16, DODGE: 32, HEAVY: 64, CAMP: 128 };
 // The dodge button. Five classes roll, Bellwarden raises a guard instead
 export const ROLL = { speed: 290, time: .23, safe: .2, charges: 2, back: 3.4, clean: .1, reward: 2.2, edge: 1.35 }; // safe = untouchable for this long. A hit that would land in the first `clean` seconds gives the roll back and makes your next attack hit harder, at most once per `reward` seconds
 export const GUARD = { slow: .5, arc: 1.15, hold: 55, raise: 5, regain: 16, wait: .8, broken: 3, parry: .2, stun: 1, reach: 130, drain: 9 }; // hold = damage it soaks up. A hit in the first `parry` seconds costs nothing and stuns whoever dealt it

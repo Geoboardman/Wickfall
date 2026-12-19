@@ -77,3 +77,6 @@ Saves live in `profiles.json` beside the project, one per browser. Copy that fil
 ## Good gear is protected
 Hallowed and better, sealed, special and star-rolled Fine pieces (`precious` in `shared/stash.js`) ask before they are sold or melted, as does anything you are wearing. The bulk buttons skip them, and when the stash is full they wait in the haul instead of being sold.
 Right click equips and never sells, sends or drops. The last ten sales and melts can be undone (`undo` in `shared/stash.js`).
+
+## Campfires
+Everyone starts a raid with one kit and can carry two. Press C (D-pad down), stand still for two seconds, then sit still inside the ring to heal 5 a second for up to 30 seconds. A hit or a step stops it. Rivals can hear the fire, share it, or hold C beside it to put it out. The Lampwright builds faster and their fires last longer. Numbers are in `CAMP` in `shared/config.js`, and `tools/pace.js` reports how often bots rest and how often they are caught doing it.

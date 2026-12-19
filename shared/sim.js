@@ -1,5 +1,5 @@
 // Authoritative raid simulation. No DOM, no network: the server, the solo page and the balance tool all run this file.
-import { HEAR, STRIDE, PVP, GUTTER, SQUAD, TICK, DT, TILE, MAP,  BTN, HITBOX, SIGHT, TIER_GOLD, CLASSES, MOBS, MODS, DEEP, WELLS, FLOORS, rulesFor, CLASS_IDS, PERKS, BAG, statsOf, worth, fits, fireOf, makeGear, compare, starred, SEAL, JEWELS, BURN, ROLL, GUARD, HEAVY, REFLECT, RELIC, TREASURE, BOSS_TREASURE, RIVAL_TREASURE, treasure, rivalGear, rivalKit, placeFor, special, ELDER, DAZED, LATE, RESTOCK } from './config.js';
+import { CAMP, HEAR, STRIDE, PVP, GUTTER, SQUAD, TICK, DT, TILE, MAP,  BTN, HITBOX, SIGHT, TIER_GOLD, CLASSES, MOBS, MODS, DEEP, WELLS, FLOORS, rulesFor, CLASS_IDS, PERKS, BAG, statsOf, worth, fits, fireOf, makeGear, compare, starred, SEAL, JEWELS, BURN, ROLL, GUARD, HEAVY, REFLECT, RELIC, TREASURE, BOSS_TREASURE, RIVAL_TREASURE, treasure, rivalGear, rivalKit, placeFor, special, ELDER, DAZED, LATE, RESTOCK } from './config.js';
 import { makeMap, rng, movePlayer, slide, los, solid, blocked, field, stepBullet, tileAt } from './map.js';
 import { botInput } from './bot.js';
 
@@ -24,7 +24,7 @@ export class Room {
     this.k = 0; this.nid = floor === 1 ? 1 : 1e6; // ids never clash between floors
     this.over = false;
     this.players = new Map(); this.mobs = new Map(); this.bullets = new Map(); this.items = new Map();
-    this.chests = []; this.flues = []; this.zones = []; this.fields = new Map(); this.todo = []; this.results = top ? top.results : [];
+    this.chests = []; this.flues = []; this.zones = []; this.camps = []; this.fields = new Map(); this.todo = []; this.results = top ? top.results : [];
     this.placeWorld(seats);
   }
   rnd(a, b) { return a + this.R() * (b - a); }
@@ -70,7 +70,7 @@ export class Room {
     const c = CLASSES[s.cls], p = {
       id: this.id(), name: s.name, cls: s.cls, team: s.team, bot: !!s.bot, wire: !s.bot, key: s.key, sq: Math.min(3, this.squads[s.team] || 1), gift: null, sk: s.sk || ['q', 'e'], perks: (s.perks || []).filter(k => Object.hasOwn(PERKS[s.cls], k)).slice(0, 2),
       x: (r.cx + .5) * TILE + (i % 2) * 14, y: (r.cy + .5) * TILE + (i >> 1) * 14, a: 0, dt: 0, dx: 0, dy: 0, sp: c.speed,
-      gear: [0, 1, 2, 3, 4, 5, 6].map(i => s.gear?.[i] && fits(s.gear[i], s.cls) ? s.gear[i] : null), bag: [], gold: 0, dr: this.rules.draughts, xQ: 1, xE: 1, cF: 0, cQ: 0, cE: 0, hv: 0, rec: 0, cH: 0, poise: 0, lunge: null, stance: 0, stealth: 0, bonus: 0, spiral: 0, snare: 0, ram: null,
+      gear: [0, 1, 2, 3, 4, 5, 6].map(i => s.gear?.[i] && fits(s.gear[i], s.cls) ? s.gear[i] : null), bag: [], gold: 0, dr: this.rules.draughts, ck: CAMP.kits, cs: 0, ease: 0, xQ: 1, xE: 1, cF: 0, cQ: 0, cE: 0, hv: 0, rec: 0, cH: 0, poise: 0, lunge: null, stance: 0, stealth: 0, bonus: 0, spiral: 0, snare: 0, ram: null,
       ch: 0, pb: 0, ro: ROLL.charges, rb: 0, rt: 0, evade: 0, edge: 0, cleanCd: 0, gm: GUARD.hold, gb: 0, gw: 0, gT: 0, guard: 0, rl: 0, drink: 0, hold: 0, holdOn: 0, safe: T(3), q: [], bud: 0, ack: 0, down: 0, downMax: 0, downs: 0, relit: 0, downBy: null, kills: 0, dealt: 0, still: 0, combo: 0, nt: 0, march: 0, deep: 0, bt: 0, alive: true, out: { b: [], d: [], e: [] }, known: new Set(), bs: {},
     };
     if (blocked(this.map, p.x, p.y)) { p.x = (r.cx + .5) * TILE; p.y = (r.cy + .5) * TILE; }
@@ -82,7 +82,7 @@ export class Room {
   // ---- messages -------------------------------------------------------
   emit(x, y, e, all) { const far = e[0] === 'sfx' ? e[6] || HEAR[e[1]] || HEAR.other : e[0] === 'death' ? HEAR.death : 420; for (const p of this.players.values()) if (p.wire && (all || Math.hypot(p.x - x, p.y - y) < far * (e[0] === 'sfx' && has(p, 'moth') ? 1.5 : 1))) p.out.e.push(e); }
   // Bots hear what a person would: roughly where, never exactly, and walls blur it more
-  overhear(p, n, far) { for (const q of this.players.values()) if (q.bot && q.alive && q.team !== p.team) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d > far * .85) continue; const rank = n === 'climb' ? 4 : n === 'step' ? 1 : n === 'rummage' || n === 'chest' || n === 'drink' ? 2 : 3, h = q.bs.heard; if (h && h.rank > rank && this.k - h.k < T(4)) continue; if (h && h.rank === rank && this.k - h.k < T(1)) continue; const off = los(this.map, q.x, q.y, p.x, p.y) ? 10 : 20 + d * .12; q.bs.heard = { x: p.x + this.rnd(-off, off), y: p.y + this.rnd(-off, off), k: this.k, rank }; } }
+  overhear(p, n, far) { for (const q of this.players.values()) if (q.bot && q.alive && q.team !== p.team) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d > far * .85) continue; const rank = n === 'climb' ? 4 : n === 'step' ? 1 : n === 'rummage' || n === 'chest' || n === 'drink' || n === 'crackle' ? 2 : 3, h = q.bs.heard; if (h && h.rank > rank && this.k - h.k < T(4)) continue; if (h && h.rank === rank && this.k - h.k < T(1)) continue; const off = los(this.map, q.x, q.y, p.x, p.y) ? 10 : 20 + d * .12; q.bs.heard = { x: p.x + this.rnd(-off, off), y: p.y + this.rnd(-off, off), k: this.k, rank }; } }
   noise(p, n) { this.overhear(p, n, n === 'step' && has(p, 'moth') ? HEAR.step * 1.6 : HEAR[n] || HEAR.other); this.emit(p.x, p.y, ['sfx', n, r1(p.x), r1(p.y), p.id, p.team, n === 'step' && has(p, 'moth') ? HEAR.step * 1.6 : 0]); }
   fx(x, y, r, c) { this.emit(x, y, ['fx', r1(x), r1(y), r, c]); }
   later(p, s, fn) { this.todo.push({ k: this.k + T(s), p, fn }); } // dropped if they die or leave the floor first
@@ -225,6 +225,7 @@ export class Room {
     for (const i of [...p.gear, ...p.bag]) if (i) put({ k: 'gear', ...i });
     if (p.gold) put({ k: 'gold', v: p.gold }); else put({ k: 'gold', v: 5 });
     for (let i = 0; i < p.dr; i++) put({ k: 'draught' });
+    for (let i = 0; i < p.ck; i++) put({ k: 'kit' });
     this.finish(p, { out: false, by: name, boss });
   }
   finish(p, r) {
@@ -264,7 +265,7 @@ export class Room {
   wants(p, i) {
     if (i.own && i.own !== p.id) return false; if (p.bot && p.person && i.k === 'gear' && p.bag.length >= BAG) return false; if (!p.bot || i.own === p.id) return true;
     const you = [...this.players.values()].find(q => q.alive && !q.bot && q.team === p.team); if (!you) return true;
-    if (i.k === 'draught') return p.dr < 1; if (i.k === 'gold') return true; if (i.sealed || i.j) return false;
+    if (i.k === 'draught') return p.dr < 1; if (i.k === 'kit') return p.ck < 1; if (i.k === 'gold') return true; if (i.sealed || i.j) return false;
     return compare(p.cls, p.gear, i).verdict === 'up' && (i.from === you.id || !this.suits(you, i));
   }
   suits(q, i) { const v = compare(q.cls, q.gear, i).verdict; return v === 'up' || (v === 'mix' && !!i.w && i.tier > (q.gear[0]?.tier || 0)); }
@@ -301,6 +302,8 @@ export class Room {
     if (p.mv && !p.down && !p.stealth && !(inp.b & BTN.FOCUS) && p.dt <= 0) { p.pace = (p.pace || 0) + Math.hypot(p.x - ox, p.y - oy); if (p.pace > STRIDE) { p.pace = 0; this.noise(p, 'step'); } }
     if (has(p, 'trail') && p.mv && !p.down) { p.ash = (p.ash || 0) + Math.hypot(p.x - ox, p.y - oy); if (p.ash > 15) { p.ash = 0; this.shoot({ x: ox, y: oy + 4, id: p.id, team: p.team }, { s: 0, l: T(2.6), r: 4.5, d: 8 * mul, k: 'coal' }); } }
     if (has(p, 'hush')) { p.calm = p.mv || p.dt > 0 || p.hold || p.ch || p.hv || inp.b & (BTN.FIRE | BTN.Q | BTN.E) ? 0 : (p.calm || 0) + 1; if (p.calm > T(1) && !p.down) p.stealth = Math.max(p.stealth, 3); }
+    p.ease = p.still && !p.down && !(inp.b & (BTN.FIRE | BTN.Q | BTN.E | BTN.HEAVY | BTN.DODGE)) ? p.ease + 1 : 0;
+    this.kindle(p, inp.b & BTN.CAMP, hit(BTN.CAMP));
     if (p.dt > 0 || p.down) return;
     if (hit(BTN.DRINK) && !p.guard && !p.hv && p.dr > 0 && !p.drink && p.hp < p.max) { p.drink = T(this.rules.draughtTime); p.dr--; this.noise(p, 'drink'); }
     const tip = { x: p.x, y: p.y, id: p.id, team: p.team };
@@ -425,6 +428,7 @@ export class Room {
     if (p.lunge && (p.dt <= 0 || [...this.players.values(), ...this.mobs.values()].some(o => o.team !== p.team && o.k !== 'bone' && (o.k || (o.alive && !o.down)) && Math.hypot(o.x - p.x, o.y - p.y) < 17 + (o.k ? o.r : 0)))) { const f = p.lunge; p.lunge = null; p.dt = 0; f(); } // stab whoever is first in the way
     this.scorch(p); if (!p.alive || p.down) return;
     if (p.drink) { p.drink--; p.hp = Math.min(p.max, p.hp + this.rules.draughtHeal / T(this.rules.draughtTime)); }
+    p.rest = this.camps.length && this.resting(p) ? 1 : 0; if (p.rest) p.hp = Math.min(p.max, p.hp + CAMP.heal * DT);
     if (p.ram) {
       if (p.dt <= 0) p.ram = null; else {
         const e = CLASSES.warden.e, mul = p.st.dmg;
@@ -435,6 +439,7 @@ export class Room {
     // pick up
     for (const i of this.items.values()) if (Math.hypot(i.x - p.x, i.y - p.y) < 12 && this.wants(p, i)) {
       if (i.k === 'draught') { if (p.dr >= 4) continue; p.dr++; p.out.e.push(['get', 'Draught', 0]); }
+      if (i.k === 'kit') { if (p.ck >= CAMP.carry) continue; p.ck++; p.out.e.push(['get', 'Campfire kit', 0]); }
       if (i.k === 'gold') { const all = p.sq > 1 ? this.sharers(p, p.x, p.y) : [p]; for (const q of all) this.pay(q, i.v / all.length); }
       if (i.k === 'gear') {
         if (p.bot && !p.person && !p.gift && i.own === p.id && !i.sealed && p.bag.length < BAG) { // would a squadmate get more from this?
@@ -461,11 +466,34 @@ export class Room {
       if (fl) { if (!fl.by) { fl.by = p.team; fl.die = this.k + T(8); } this.emit(0, 0, ['feed', p.name, '', p.cls, ''], true); this.emit(p.x, p.y, ['rise', r1(p.x), r1(p.y), p.cls]); this.finish(p, { out: true }); }
       else {
         ch.open = 1; this.noise(p, 'chest');
-this.spoils(p, ch.x, ch.y + 8, 13, this.rnd(8, 16) * (1 + ch.depth), (q, cut) => { // in a squad a chest may hold a drink for you instead of gear
+this.spoils(p, ch.x, ch.y + 8, 13, this.rnd(8, 16) * (1 + ch.depth), (q, cut) => { if (this.R() < CAMP.chest * cut) return [this.rollGear(ch.depth, q.cls), { k: 'kit' }]; // in a squad a chest may hold a drink for you instead of gear
           if (this.R() < Math.min(1, cut * 1.15)) return this.R() < .3 * cut ? [this.rollGear(ch.depth, q.cls), { k: 'draught' }] : [this.rollGear(ch.depth, q.cls)]; return this.R() < .5 ? [{ k: 'draught' }] : []; });
       }
     }
   }
+
+  // ---- campfires ------------------------------------------------------
+  // Press once and stand still to build one. A hit or a step stops you, and you keep the kit
+  kindle(p, held, pressed) {
+    const near = this.camps.find(c => Math.hypot(c.x - p.x, c.y - p.y) < 24 && los(this.map, p.x, p.y, c.x, c.y));
+    if (p.cs > 0) {
+      if (!p.ease || p.drink || p.hold || this.k - (p.lastHit ?? -999) < 3) { p.cs = 0; return; }
+      const mine = CAMP[p.cls] || CAMP; if (p.cs % 12 === 1) this.noise(p, 'rummage'); if (++p.cs < T(mine.set)) return;
+      p.cs = 0; p.ck--; let x = p.x + Math.cos(p.a) * 16, y = p.y + Math.sin(p.a) * 16; if (blocked(this.map, x, y, 5) || !los(this.map, p.x, p.y, x, y)) { x = p.x; y = p.y + 4; }
+      this.camps.push({ id: this.id(), x, y, team: p.team, l: T(mine.burn), n: T(mine.burn) }); this.noise(p, 'kindle'); p.ckey = 1; return;
+    }
+    if (near) { if (held && !p.ckey && p.ease) { p.stamp = (p.stamp || 0) + 1; if (p.stamp >= T(CAMP.stamp)) { p.stamp = 0; p.ckey = 1; near.l = 0; this.noise(p, 'douse'); } } else { p.stamp = 0; if (!held) p.ckey = 0; } return; } // ckey: the press that built it must end before one can put it out
+    p.stamp = 0; if (!held) p.ckey = 0; if (pressed && p.ck > 0 && !p.down && !p.drink && !p.hold && !p.hv && p.dt <= 0 && Math.hypot(p.x - this.zone.x, p.y - this.zone.y) < this.zone.r) p.cs = p.ease = 1;
+  }
+  campBy(p) { return this.camps.find(c => Math.hypot(c.x - p.x, c.y - p.y) < CAMP.reach && los(this.map, p.x, p.y, c.x, c.y)); }
+  campTick() {
+    for (const c of this.camps) {
+      c.l--; if (Math.hypot(c.x - this.zone.x, c.y - this.zone.y) > this.zone.r) c.l = 0; if (c.l <= 0) { this.emit(c.x, c.y, ['pop', r1(c.x), r1(c.y), 'camp']); continue; }
+      const on = c.n - c.l; if (on % T(.7) === 0) this.emit(c.x, c.y, ['sfx', 'crackle', r1(c.x), r1(c.y), c.id, c.team]); if (on % T(4) === 0) this.overhear(c, 'crackle', HEAR.crackle);
+    }
+    this.camps = this.camps.filter(c => c.l > 0);
+  }
+  resting(p) { return !p.down && p.hp < p.max && p.ease > T(CAMP.settle) && this.k - (p.lastHit ?? -999) > T(CAMP.settle) && !!this.campBy(p); }
 
   // ---- going down ----------------------------------------------------
   descend(p) {
@@ -480,7 +508,7 @@ this.spoils(p, ch.x, ch.y + 8, 13, this.rnd(8, 16) * (1 + ch.depth), (q, cut) =>
   admit(p, t0) {
     const all = [...this.players.values()].filter(q => q.alive), mate = all.find(q => q.team === p.team), room = r => ({ x: (r.cx + .5) * TILE, y: (r.cy + .5) * TILE }), gap = r => Math.min(999, ...all.map(q => Math.hypot(q.x - room(r).x, q.y - room(r).y)));
     const inside = this.map.rooms.filter(r => !r.boss && Math.hypot(room(r).x - this.zone.x, room(r).y - this.zone.y) < this.zone.r - 30), at = mate ? this.nearFloor(mate.x, mate.y) : this.spot((inside.length ? inside : this.map.rooms).sort((a, b) => gap(b) - gap(a))[0], 1); // beside a squadmate, or as far from rivals as possible
-    Object.assign(p, { x: at.x, y: at.y, dt: 0, dx: 0, dy: 0, hv: 0, rec: 0, cH: 0, poise: 0, lunge: null, stance: 0, stealth: 0, spiral: 0, snare: 0, march: 0, deep: 0, ch: 0, drink: 0, ram: null, hold: 0, holdOn: 0, still: 0, ro: ROLL.charges, rt: 0, evade: 0, edge: 0, cleanCd: 0, gm: GUARD.hold, gb: 0, gw: 0, gT: 0, guard: 0, rl: 0, burrs: 0, burn: 0, heat: 0, echo: null, drag: null, prime: 0, nextSk: 0, full: 0, lastHit: -999, safe: T(4), bs: {}, known: new Set(), dr: Math.max(p.dr, Math.min(4, p.dr + DEEP.gift)), t0 });
+    Object.assign(p, { x: at.x, y: at.y, dt: 0, dx: 0, dy: 0, hv: 0, rec: 0, cH: 0, poise: 0, lunge: null, stance: 0, stealth: 0, spiral: 0, snare: 0, march: 0, deep: 0, ch: 0, cs: 0, ease: 0, stamp: 0, drink: 0, ram: null, hold: 0, holdOn: 0, still: 0, ro: ROLL.charges, rt: 0, evade: 0, edge: 0, cleanCd: 0, gm: GUARD.hold, gb: 0, gw: 0, gT: 0, guard: 0, rl: 0, burrs: 0, burn: 0, heat: 0, echo: null, drag: null, prime: 0, nextSk: 0, full: 0, lastHit: -999, safe: T(4), bs: {}, known: new Set(), dr: Math.max(p.dr, Math.min(4, p.dr + DEEP.gift)), t0 });
     p.out = { b: [], d: [], e: [] }; this.emit(0, 0, ['join', p.id, p.name, p.cls, p.team], true); this.players.set(p.id, p); p.out.go = this.hello(p.id);
   }
   everyone() { return [...this.players.values(), ...(this.deep ? this.deep.players.values() : [])]; }
@@ -613,7 +641,7 @@ this.spoils(p, ch.x, ch.y + 8, 13, this.rnd(8, 16) * (1 + ch.depth), (q, cut) =>
     for (const m of this.mobs.values()) this.mobTick(m);
     for (const b of [...this.bullets.values()]) if (this.bullets.has(b.id)) this.bulletTick(b); // a copy: shots born this tick wait for the next one
     for (const z of this.zones) { z.l--; if (z.gun?.alive && z.l % T(.4) === 0) { const o = this.nearest(z.team, z.x, z.y, 170); if (o) this.shoot({ x: z.x, y: z.y, id: z.gun.id, team: z.team }, { a: Math.atan2(o.y - z.y, o.x - z.x), s: 230, l: T(1), r: 3, d: 10 * z.gun.st.dmg, n: 1, k: 'glass' }); } if (z.own?.alive) { z.x = z.own.x; z.y = z.own.y; } for (const p of this.players.values()) if (p.alive && !p.down && p.team === z.team && Math.hypot(p.x - z.x, p.y - z.y) < CLASSES.lampwright.q.radius) p.hp = Math.min(p.max, p.hp + CLASSES.lampwright.q.hps * DT); }
-    this.zones = this.zones.filter(z => z.l > 0);
+    this.zones = this.zones.filter(z => z.l > 0); this.campTick();
     if (t >= this.rules.length) for (const p of this.players.values()) if (p.alive) this.die(p, null, 'the Gutter');
     for (const w of this.wells) if (t > this.rules.length - WELLS.close) w.gone = true;
     this.deep?.tick(); if (!this.top) this.over = !this.everyone().some(q => q.alive);
@@ -653,13 +681,14 @@ this.spoils(p, ch.x, ch.y + 8, 13, this.rnd(8, 16) * (1 + ch.depth), (q, cut) =>
     const s = { t: 's', k: this.k, ack: p.ack, z: [r1(this.zone.x), r1(this.zone.y), r1(this.zone.r)], n: [...this.players.values()].filter(q => q.alive).length };
     if (o.go) s.go = o.go; if (o.b.length) s.b = o.b; if (o.d.length) s.d = o.d; if (o.e.length) s.e = o.e;
     if (p.result) { s.res = p.result; return s; }
-    s.me = { a: p.a, x: p.x, y: p.y, dt: p.dt, dx: p.dx, dy: p.dy, sp: this.speedOf(p), fr: p.fr || 0, hv: r2(p.hv / T(HEAVY.wind)), cH: p.cH, rec: p.rec, ro: p.down || p.rec || p.cls === 'warden' ? 0 : p.ro, rb: p.rb || 0, rt: r2(p.rt / T(ROLL.back)), gd: p.cls === 'warden' && !p.down && !p.gb && !p.rec && p.gm > 0 ? 1 : 0, gm: p.cls === 'warden' ? r2(p.gb ? 0 : p.gm / GUARD.hold) : -1, hp: r1(p.hp), max: p.max, gear: p.gear, bag: p.bag.map(veil), sk: p.sk, xQ: p.xQ, xE: p.xE, chm: this.drawTime(p), gold: p.gold, dr: p.dr, cF: p.cF, cQ: p.cQ, cE: p.cE, ch: p.ch, down: p.down ? [Math.ceil(p.down / TICK), p.down / p.downMax, p.relit / T(GUTTER.hold)] : 0, fl: this.flags(p), hold: p.hold, hf: this.flues.some(f => f.id === p.holdOn) ? 1 : this.wells.some(f => f.id === p.holdOn) ? 2 : 0, kills: p.kills };
+    s.me = { a: p.a, x: p.x, y: p.y, dt: p.dt, dx: p.dx, dy: p.dy, sp: this.speedOf(p), fr: p.fr || 0, hv: r2(p.hv / T(HEAVY.wind)), cH: p.cH, rec: p.rec, ro: p.down || p.rec || p.cls === 'warden' ? 0 : p.ro, rb: p.rb || 0, rt: r2(p.rt / T(ROLL.back)), gd: p.cls === 'warden' && !p.down && !p.gb && !p.rec && p.gm > 0 ? 1 : 0, gm: p.cls === 'warden' ? r2(p.gb ? 0 : p.gm / GUARD.hold) : -1, hp: r1(p.hp), max: p.max, gear: p.gear, bag: p.bag.map(veil), sk: p.sk, xQ: p.xQ, xE: p.xE, chm: this.drawTime(p), gold: p.gold, dr: p.dr, ck: p.ck, cs: p.cs ? r2(p.cs / T((CAMP[p.cls] || CAMP).set)) : p.stamp ? r2(p.stamp / T(CAMP.stamp)) : 0, rest: p.rest || 0, cF: p.cF, cQ: p.cQ, cE: p.cE, ch: p.ch, down: p.down ? [Math.ceil(p.down / TICK), p.down / p.downMax, p.relit / T(GUTTER.hold)] : 0, fl: this.flags(p), hold: p.hold, hf: this.flues.some(f => f.id === p.holdOn) ? 1 : this.wells.some(f => f.id === p.holdOn) ? 2 : 0, kills: p.kills };
     s.p = []; for (const q of this.players.values()) if (q !== p && q.alive && (q.team === p.team || (q.stealth ? Math.hypot(q.x - p.x, q.y - p.y) < 34 : this.sees(p, q)))) s.p.push([q.id, r1(q.x), r1(q.y), r2(q.a), Math.ceil(q.hp / q.max * 100), this.flags(q), q.mv ? 1 : 0, q.gear[0]?.w || '', q.gear[0]?.tier || 0, q.down ? r2(q.down / q.downMax) : 0, q.down ? r2(q.relit / T(GUTTER.hold)) : 0, q.gear[4]?.j || '', (q.gear[1] ? q.gear[1].tier + 1 : 0) * 8 + (q.gear[2] ? q.gear[2].tier + 1 : 0), r2(q.hv / T(HEAVY.wind))]);
     s.m = []; for (const m of this.mobs.values()) if (this.sees(p, m)) s.m.push([m.id, m.k, r1(m.x), r1(m.y), r2(m.a), Math.ceil(m.hp / m.max * 100), m.team, m.burn ? 1 : 0, ...this.tellOf(m), (m.elder ? 1 : 0) | (m.daze ? 2 : 0)]);
     s.i = []; for (const i of this.items.values()) if (i.own ? i.own === p.id : this.sees(p, i)) s.i.push([i.id, i.k, r1(i.x), r1(i.y), i.slot ?? 0, i.tier ?? 0, i.sealed ? '' : i.w || i.j || '', i.k === 'gear' ? compare(p.cls, p.gear, i).verdict : '', i.k === 'gear' && !i.sealed && (starred(i) || special(i)) ? 1 : 0, i.own ? 1 : 0]);
     s.c = this.chests.filter(c => c.open).map(c => c.id);
     s.f = this.flues.filter(f => !f.gone).map(f => [f.id, f.x, f.y, f.by === 0 ? 0 : f.by === p.team ? 1 : 2]);
     if (this.wells.length) s.w = this.wells.filter(w => !w.gone).map(w => [w.id, w.x, w.y]);
+    if (this.camps.length) s.a = this.camps.filter(c => c.team === p.team || this.sees(p, c, 40)).map(c => [c.id, r1(c.x), r1(c.y), r2(c.l / c.n)]);
     s.h = this.zones.map(z => [z.id, r1(z.x), r1(z.y), z.team]);
     return s;
   }
