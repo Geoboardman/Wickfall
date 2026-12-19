@@ -71,7 +71,7 @@ export class Room {
       id: this.id(), name: s.name, cls: s.cls, team: s.team, bot: !!s.bot, wire: !s.bot, key: s.key, sq: Math.min(3, this.squads[s.team] || 1), gift: null, sk: s.sk || ['q', 'e'], perks: (s.perks || []).filter(k => Object.hasOwn(PERKS[s.cls], k)).slice(0, 2),
       x: (r.cx + .5) * TILE + (i % 2) * 14, y: (r.cy + .5) * TILE + (i >> 1) * 14, a: 0, dt: 0, dx: 0, dy: 0, sp: c.speed,
       gear: [0, 1, 2, 3, 4, 5, 6].map(i => s.gear?.[i] && fits(s.gear[i], s.cls) ? s.gear[i] : null), bag: [], gold: 0, dr: this.rules.draughts, xQ: 1, xE: 1, cF: 0, cQ: 0, cE: 0, stance: 0, stealth: 0, bonus: 0, spiral: 0, snare: 0, ram: null,
-      ch: 0, pb: 0, ro: ROLL.charges, rb: 0, rt: 0, evade: 0, edge: 0, cleanCd: 0, gm: GUARD.hold, gb: 0, gw: 0, gT: 0, guard: 0, rl: 0, drink: 0, hold: 0, holdOn: 0, safe: T(3), q: [], bud: 0, ack: 0, down: 0, downMax: 0, downs: 0, relit: 0, downBy: null, kills: 0, dealt: 0, still: 0, combo: 0, nt: 0, march: 0, deep: 0, alive: true, out: { b: [], d: [], e: [] }, known: new Set(), bs: {},
+      ch: 0, pb: 0, ro: ROLL.charges, rb: 0, rt: 0, evade: 0, edge: 0, cleanCd: 0, gm: GUARD.hold, gb: 0, gw: 0, gT: 0, guard: 0, rl: 0, drink: 0, hold: 0, holdOn: 0, safe: T(3), q: [], bud: 0, ack: 0, down: 0, downMax: 0, downs: 0, relit: 0, downBy: null, kills: 0, dealt: 0, still: 0, combo: 0, nt: 0, march: 0, deep: 0, bt: 0, alive: true, out: { b: [], d: [], e: [] }, known: new Set(), bs: {},
     };
     if (blocked(this.map, p.x, p.y)) { p.x = (r.cx + .5) * TILE; p.y = (r.cy + .5) * TILE; }
     this.refit(p); p.hp = p.max; this.players.set(p.id, p); return p;
@@ -352,7 +352,8 @@ export class Room {
       if (p.cls === 'warden') { p.stance = T(q.dur + (has(p, 'spite') ? .6 : 0)); p.echo = has(p, 'hoard') ? [] : null; snd('stance'); }
       if (p.cls === 'cinder') { p.spiral = T(q.dur); snd('spiral'); }
       if (p.cls === 'fletcher') { for (let i = 0; i < q.n; i++) { const o = i / (q.n - 1) - .5; this.shoot(tip, { a: a + o * q.spread, s: q.speed, l: T(q.life), r: 3, d: q.dmg * mul, c: -o * 2 * q.curl, k: 'thorn' }); } snd('loose'); }
-      if (p.cls === 'snuffer') { p.stealth = T(q.dur); p.bonus = q.shots; if (has(p, 'twin')) this.addMob('double', p.x, p.y, p.team, { ttl: T(4), own: p.id, mul, a }); snd('snuff'); }
+      if (p.cls === 'snuffer') { p.stealth = T(q.dur); p.bonus = p.fire.n > 2 ? 2 : Math.max(2, Math.min(6, Math.round(q.burst / p.fire.cd))); // the same second of attacks whatever the weapon, less for wide fans
+        if (has(p, 'twin')) this.addMob('double', p.x, p.y, p.team, { ttl: T(4), own: p.id, mul, a }); snd('snuff'); }
       if (p.cls === 'lampwright') { this.zones.push({ id: this.id(), x: p.x, y: p.y, team: p.team, l: T(q.dur), own: has(p, 'carried') ? p : null, gun: has(p, 'sentry') ? p : null }); snd('hearth'); }
       if (p.cls === 'piper') { const n = has(p, 'fullchoir') ? 5 : q.n, last = T(q.dur + (has(p, 'deathmarch') ? 3 : 0)); if (has(p, 'deathmarch')) p.march = last; for (let i = 0; i < n; i++) { const t = a + i * TAU / n, s = this.nearFloor(p.x + Math.cos(t) * 18, p.y + Math.sin(t) * 18); this.addMob('skull', s.x, s.y, p.team, { ttl: last, own: p.id, mul: mul * (n > 3 ? .8 : 1), t: i * 4, ring: i * TAU / n }); } snd('choir'); }
     }
@@ -398,7 +399,7 @@ export class Room {
     for (const k of ['cF', 'cQ', 'cE', 'stance', 'stealth', 'spiral', 'snare', 'safe', 'march', 'deep', 'evade', 'edge', 'cleanCd', 'gb', 'gw', 'rl']) if (p[k] > 0) p[k]--;
     if (p.ro < ROLL.charges) { if (++p.rt >= T(ROLL.back)) { p.rt = 0; p.ro++; } } else p.rt = 0;
     if (!p.guard && !p.gw && !p.gb) p.gm = Math.min(GUARD.hold, p.gm + GUARD.regain / TICK);
-    if (!p.stealth) p.bonus = 0;
+    if (p.stealth > 1) p.bt = T(CLASSES.snuffer.q.keep); else if (p.bt > 0) p.bt--; else p.bonus = 0;
     if (p.echo && !p.stance) { const n = p.echo.length, w = Math.min(.9, n * .035); p.echo.forEach((d, i) => this.shoot(p, { a: p.a + (n > 1 ? (i / (n - 1) - .5) * w : 0), s: 260, l: T(1.1), r: 3.5, d: d * 1.15 * (has(p, 'spite') ? 2 : 1), k: 'mirror' })); if (n) { this.noise(p, 'knell'); this.fx(p.x, p.y, 24, JEWELS.hoard.color); } p.echo = null; }
     if (has(p, 'baton') && this.k >= (p.nextSk || 0) && this.minions(p, m => m.perm).length < 2) { p.nextSk = this.k + T(4); while (this.minions(p, m => m.perm).length < 2) this.raise(p, 0, { perm: 1, ring: this.minions(p, m => m.perm).length * Math.PI, t: 0 }); }
     if (p.drag) for (const o of p.drag) if (o.k ? this.mobs.has(o.id) : o.alive) { const x = o.x, y = o.y; slide(this.map, o, p.dx * DT, p.dy * DT, 5); if (Math.hypot(o.x - x, o.y - y) < Math.hypot(p.dx, p.dy) * DT * .45) { p.drag.splice(p.drag.indexOf(o), 1); if (o.k) o.slow = T(1); else o.snare = Math.max(o.snare, T(1)); this.fx(o.x, o.y, 20, '#ffffff'); this.noise(p, 'slam'); this.hurt(o, 26 * p.st.dmg, p); break; } }

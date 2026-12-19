@@ -278,8 +278,8 @@ export const CLASSES = {
   },
   snuffer: {
     name: 'Snuffer', role: 'Ambush', hp: 108, speed: 98, color: '#9a7bd0',
-    fire: { name: 'Needles', cd: 0.17, dmg: 7.6, speed: 285, life: 0.5, r: 2.5 },
-    q: { name: 'Snuff out', cd: 14, dur: 3.2, speed: 1.18, bonus: 2, shots: 4, text: 'Vanish. Your first four attacks hit double' },
+    fire: { name: 'Needles', cd: 0.17, dmg: 8.4, speed: 285, life: 0.5, r: 3 },
+    q: { name: 'Snuff out', cd: 14, dur: 3.2, speed: 1.18, bonus: 2, burst: 1, keep: 1.6, text: 'Vanish. Your opening burst hits double' }, // burst = seconds of attacks that hit double, keep = how long the bonus lasts once you are seen,
     e: { name: 'Skitter', cd: 6, speed: 320, dur: 0.2, dmg: 9, life: 2.4, text: 'Dash and drop hanging needles behind you' },
     x: { name: 'Needle wheel', cd: 9, n: 18, dmg: 8, text: 'Spin out a ring of fast needles' },
     blurb: 'Fast, frail, close. Put out your light and choose the fight.',
@@ -294,7 +294,7 @@ export const CLASSES = {
   },
   piper: {
     name: 'Bonepiper', role: 'Summoner', hp: 92, speed: 82, color: '#a9d6d0',
-    fire: { name: 'Twin notes', cd: 0.4, dmg: 7, speed: 175, life: 1.15, r: 3.5, wave: 0.37, freq: 11 },
+    fire: { name: 'Twin notes', cd: 0.4, dmg: 8, speed: 175, life: 1.15, r: 3.5, wave: 0.37, freq: 11 },
     q: { name: 'Skull choir', cd: 14, n: 3, dur: 7, text: 'Three skulls circle you and shoot the nearest enemy for 7 seconds' },
     e: { name: 'Ossuary', cd: 10, n: 7, dur: 2.5, hp: 30, dmg: 8, text: 'A wall of bone blocks shots, then bursts into shards' },
     x: { name: 'Dirge', cd: 9, n: 5, dmg: 8, text: 'A wide spread of slow, weaving note pairs' },
@@ -316,7 +316,7 @@ export const MOBS = {
   moth:     { name: 'Wick moth',     hp: 40,   speed: 96,  r: 6,  gold: 11,  cd: 1,   dmg: 12, wake: 165 }, // circles, then dives, trailing dust
   weeper:   { name: 'Weeping taper', hp: 85,   speed: 0,   r: 8,  gold: 15,  cd: 1.5, dmg: 12, wake: 150 }, // rooted, throws curling rings
   chandler: { name: 'The Chandler',  hp: 1050, speed: 30,  r: 13, gold: 220, cd: 0.1, dmg: 10, wake: 75, boss: 1 },
-  skull:  { name: 'Skull',        hp: 26,  speed: 0,  r: 5,  gold: 0,  cd: 0.6,  dmg: 5, wake: 170 },
+  skull:  { name: 'Skull',        hp: 26,  speed: 0,  r: 5,  gold: 0,  cd: 0.6,  dmg: 6, wake: 170 },
   double: { name: 'Paper double', hp: 50, speed: 0,  r: 6,  gold: 0,  cd: .4,  dmg: 6, wake: 170 },
   bone:   { name: 'Bone wall',    hp: 30,  speed: 0,  r: 6,  gold: 0,  cd: 9,   dmg: 0,  wake: 0 },
 };
