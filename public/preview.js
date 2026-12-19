@@ -24,7 +24,7 @@ export class Preview {
   }
   reset() {
     const { r, p, plan } = this; this.n = 0; this.fx = []; r.k = 0; r.bullets.clear(); r.mobs.clear(); r.items.clear(); r.zones = []; r.todo = []; r.zone.r = 9999;
-    Object.assign(p, { x: OX + plan.x, y: MID, px: OX + plan.x, py: MID, a: plan.aim || 0, hp: plan.hurt ? p.max * .3 : p.max, safe: 0, cF: 0, cQ: 0, cE: 0, ch: 0, pb: 0, dt: 0, stance: 0, stealth: 0, spiral: 0, snare: 0, bonus: 0, deep: 0, march: 0, still: 0, ram: null, nt: 0, burrs: 0, combo: 0, nextSk: 0, echo: null, drag: null, prime: 0, burn: 0, heat: 0, ash: 0 }); p.q.length = 0;
+    Object.assign(p, { x: OX + plan.x, y: MID, px: OX + plan.x, py: MID, a: plan.aim || 0, hp: plan.hurt ? p.max * .3 : p.max, safe: 0, cF: 0, cQ: 0, cE: 0, cH: 0, lunge: null, hv: 0, rec: 0, ch: 0, pb: 0, dt: 0, stance: 0, stealth: 0, spiral: 0, snare: 0, bonus: 0, deep: 0, march: 0, still: 0, ram: null, nt: 0, burrs: 0, combo: 0, nextSk: 0, echo: null, drag: null, prime: 0, burn: 0, heat: 0, ash: 0 }); p.q.length = 0;
     this.foe = plan.foe ? r.addMob('folio', OX + plan.foe, MID + (plan.walls ? 8 : 0)) : null; if (this.foe) { this.foe.hp = this.foe.max = 1e6; this.foe.r = 7; } this.hit = 0;
   }
   step() {

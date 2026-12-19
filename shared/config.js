@@ -40,7 +40,19 @@ export const SQUAD = {
   share: n => n > 1 ? SQUAD.teams[n] / SQUAD.teams[1] : 1, // fewer squads split the same dungeon, so each member's cut is smaller
 };
 // How far each sound carries, in world pixels (a screen is about 260 from you to the edge). Walls muffle, they do not block.
-export const HEAR = { step: 210, rummage: 330, chest: 380, drink: 170, tend: 220, roll: 150, climb: 560, growl: 220, death: 620, other: 600 }; // other = attacks and skills
+export const FIRE_SLOW = .76;     // how fast you move while holding attack. Thornstring already pays for drawing instead
+export const REFLECT = .6;        // share of a shot's damage that Mirror stance sends back
+// The heavy attack: hold to wind up, let go to strike, let go early to fake it. It smashes through blocks, the mirror and a Pallbearer's lid
+export const HEAVY = {
+  wind: .55, slow: .6, rest: .45, cd: 2.6, poise: 15, stagger: .6, // rest = open after striking, unless it lands. poise = damage taken during the wind-up that breaks it
+  warden:     { name: 'Hammer toll',   n: 5, spread: .75, dmg: 17, speed: 300, life: .24, r: 6 },
+  cinder:     { name: 'Great ember',   dmg: 34, speed: 200, life: .85, r: 8, burst: 10, k: 'ember' },
+  fletcher:   { name: 'Pinning thorn', dmg: 40, speed: 520, life: .55, r: 4, pin: .9 },
+  snuffer:    { name: 'Lunge',         n: 3, spread: .5, dmg: 19, speed: 330, life: .13, r: 5, dash: .16 },
+  lampwright: { name: 'Glass lance',   dmg: 38, speed: 340, life: .7, r: 5, bounce: 3, pierce: 1 },
+  piper:      { name: 'Full chorus',   dmg: 27, speed: 235, life: .95, r: 7, push: 130, skulls: 11 },
+};
+export const HEAR = { step: 210, rummage: 330, chest: 380, drink: 170, tend: 220, roll: 150, wind: 170, heavy: 420, climb: 560, growl: 220, death: 620, other: 600 }; // other = attacks and skills
 export const STRIDE = 27; // pixels between footsteps. Holding the slow-down key, vanishing or crawling makes none
 export const GUTTER = {
   time: [20, 10],   // seconds before you burn out, first and second time. After that you die outright
@@ -49,10 +61,10 @@ export const GUTTER = {
   burn: .22,        // seconds lost per point of damage taken while guttering
 };
 
-export const BTN = { FIRE: 1, Q: 2, E: 4, FOCUS: 8, DRINK: 16, DODGE: 32 };
+export const BTN = { FIRE: 1, Q: 2, E: 4, FOCUS: 8, DRINK: 16, DODGE: 32, HEAVY: 64 };
 // The dodge button. Five classes roll, Bellwarden raises a guard instead
 export const ROLL = { speed: 290, time: .23, safe: .2, charges: 2, back: 3.4, clean: .1, reward: 2.2, edge: 1.35 }; // safe = untouchable for this long. A hit that would land in the first `clean` seconds gives the roll back and makes your next attack hit harder, at most once per `reward` seconds
-export const GUARD = { slow: .5, arc: 1.15, hold: 55, raise: 5, regain: 16, wait: .8, broken: 3, parry: .2, stun: 1, reach: 130 }; // hold = damage it soaks up. A hit in the first `parry` seconds costs nothing and stuns whoever dealt it
+export const GUARD = { slow: .5, arc: 1.15, hold: 55, raise: 5, regain: 16, wait: .8, broken: 3, parry: .2, stun: 1, reach: 130, drain: 9 }; // hold = damage it soaks up. A hit in the first `parry` seconds costs nothing and stuns whoever dealt it
 export const FOCUS_SPEED = 0.5;
 export const HITBOX = 3.5;   // bullets test against this, not the sprite
 export const BODY = 5;       // walls test against this

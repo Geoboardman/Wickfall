@@ -1,4 +1,4 @@
-import { MAP, TILE, BODY, DT, FOCUS_SPEED, BTN, ROLL, GUARD, TICK } from './config.js';
+import { MAP, TILE, BODY, DT, FOCUS_SPEED, BTN, ROLL, GUARD, TICK, FIRE_SLOW } from './config.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -72,7 +72,7 @@ export function movePlayer(m, s, inp) {
   }
   if (s.dt > 0) { s.dt--; slide(m, s, s.dx * DT, s.dy * DT); return; }
   let { mx, my } = inp; const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
-  const v = s.sp * (inp.b & BTN.FOCUS ? FOCUS_SPEED : 1) * (s.gd && press ? GUARD.slow : 1) * DT;
+  const v = s.sp * (inp.b & BTN.FOCUS ? FOCUS_SPEED : 1) * (s.gd && press ? GUARD.slow : 1) * (s.fr && inp.b & BTN.FIRE ? FIRE_SLOW : 1) * DT;
   slide(m, s, mx * v, my * v);
 }
 

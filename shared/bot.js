@@ -1,5 +1,5 @@
 // Bots press the same buttons a person does. They get no extra information beyond line of sight.
-import { TICK, TILE, MAP, BTN, MOBS } from './config.js';
+import { TICK, TILE, MAP, BTN, MOBS, HEAVY } from './config.js';
 import { los } from './map.js';
 
 const RANGE = { warden: 42, cinder: 115, fletcher: 150, snuffer: 62, lampwright: 115, piper: 110 };
@@ -57,6 +57,12 @@ export function botInput(w, p) {
     if (!urgent && !running) { const out = low ? 1.5 : 1, rr = d < want * out ? -1 : d > want * out * 1.25 ? 1 : 0; gx = Math.cos(a) * rr + Math.cos(a + 1.57) * s.side * .8; gy = Math.sin(a) * rr + Math.sin(a + 1.57) * s.side * .8; }
     if (!s.react && d < REACHP) {
       if (p.fire.charge) { if (p.ch < w.drawTime(p) * (.55 + .4 * s.skill)) inp.b |= BTN.FIRE; } else inp.b |= BTN.FIRE;
+      // Think before pulling the trigger. s.plain turns all of this off, so tools/duel.js can measure what it is worth
+      const shut = !foe.k && (foe.stance || foe.guard) && Math.abs(Math.atan2(Math.sin(a + Math.PI - foe.a), Math.cos(a + Math.PI - foe.a))) < 1.1, HR = { warden: 58, snuffer: 72 }[p.cls] || Math.min(130, HEAVY[p.cls].speed * HEAVY[p.cls].life * .8);
+      if (!s.plain) {
+        if (shut && s.skill > .62) inp.b &= ~BTN.FIRE;
+        const open = !foe.k ? foe.rec || foe.snare || foe.gb || foe.drink : foe.daze || MOBS[foe.k]?.boss; if (!s.hv && !p.cH && !p.rec && d < HR && !low && R() < s.skill * (shut ? .2 : open ? .12 : foe.hv ? 0 : foe.k ? .008 : .018)) s.hv = Math.round(HEAVY.wind * TICK) + 1 + (R() * 5 | 0);
+      }
       const big = !foe.k || MOBS[foe.k]?.boss;
       if (big && !p.cQ && s.t % 8 === 0) {
         if (p.sk[0] === 'x') { if (d < 115) inp.b |= BTN.Q; }
@@ -91,8 +97,14 @@ export function botInput(w, p) {
   }
   for (const m of w.mobs.values()) if (m.team !== p.team && (m.leap || (m.w && m.w.t < 4)) && Math.hypot(m.x - p.x, m.y - p.y) < 60) { imm += 12; const l = Math.hypot(m.x - p.x, m.y - p.y) || 1; ix += (m.x - p.x) / l; iy += (m.y - p.y) / l; }
   // roll or block what cannot be walked around. Sharper bots react more often, none of them always
-  if (p.cls === 'warden') { if (s.gu > 0) { s.gu--; inp.b |= BTN.DODGE; inp.b &= ~BTN.FIRE; if (ix || iy) inp.a = Math.atan2(iy, ix); } else if (imm > 9 && p.gd !== 0 && !(s.rk > k) && R() < s.skill * .3) { s.gu = 12 + R() * 14 | 0; s.rk = k + TICK * (2.4 - s.skill); inp.a = Math.atan2(iy, ix); inp.b |= BTN.DODGE; inp.b &= ~BTN.FIRE; } }
-  else if (p.ro && !(s.rk > k) && imm > (p.hp < p.max * .5 ? 7 : 13) && R() < s.skill * .3) { s.rk = k + TICK * (2.2 - s.skill); inp.b |= BTN.DODGE; if (!ex && !ey) { ex = -iy * s.side; ey = ix * s.side; } ex *= 9; ey *= 9; }
+  if (p.cls === 'warden' && !(s.hv > 0)) { if (s.gu > 0) { s.gu--; inp.b |= BTN.DODGE; inp.b &= ~BTN.FIRE; if (ix || iy) inp.a = Math.atan2(iy, ix); } else if (imm > 9 && p.gd !== 0 && !(s.rk > k) && R() < s.skill * .3) { s.gu = 12 + R() * 14 | 0; s.rk = k + TICK * (2.4 - s.skill); inp.a = Math.atan2(iy, ix); inp.b |= BTN.DODGE; inp.b &= ~BTN.FIRE; } }
+  else if (p.cls !== 'warden' && p.ro && !(s.rk > k) && imm > (p.hp < p.max * .5 ? 7 : 13) && R() < s.skill * .3) { s.rk = k + TICK * (2.2 - s.skill); inp.b |= BTN.DODGE; if (!ex && !ey) { ex = -iy * s.side; ey = ix * s.side; } ex *= 9; ey *= 9; }
+  if (s.hv > 0) { // winding up: keep hold of it, unless something worse is about to land
+    if (p.cH || (imm > 20 && R() < s.skill * .3)) s.hv = 0; else if (--s.hv > 0) { inp.b |= BTN.HEAVY; inp.b &= ~(BTN.FIRE | BTN.Q | BTN.E | BTN.DODGE); }
+  }
+  if (!s.plain && foe && !foe.k) { const d = Math.hypot(foe.x - p.x, foe.y - p.y); // someone is winding up at me: leave the line, or hit them hard enough to stop it
+    if (foe.hv > HEAVY.wind * TICK * .6 && d < 140) { const a = Math.atan2(p.y - foe.y, p.x - foe.x); ex += Math.cos(a + 1.57) * s.side * .8; ey += Math.sin(a + 1.57) * s.side * .8; }
+    if (Math.hypot(ex, ey) > .55 && !p.fire.charge && R() < s.skill * .75) inp.b &= ~BTN.FIRE; } // stop shooting to dodge properly
   // creep up on whoever is ahead, and lie quiet when waiting
   if (!foe && s.goal?.sneak && Math.hypot(s.goal.x - p.x, s.goal.y - p.y) < 130 && !ex && !ey) inp.b |= BTN.FOCUS;
   const dodge = .6 + s.skill * 1.3; gx += ex * dodge; gy += ey * dodge;
