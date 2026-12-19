@@ -62,6 +62,7 @@ input[type=text]{background:#fff8e6;border:2px solid var(--ink);padding:8px 10px
 #feed{position:absolute;top:10px;left:12px;font-size:20px;max-width:42vw}
 #mates{position:absolute;left:12px;bottom:14px;display:grid;gap:6px;width:170px}.mate{display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:center;font-size:17px;line-height:1.1}.mate canvas{width:28px;height:32px;image-rendering:pixelated}.mate .track{height:10px}.mate i{display:block;height:100%;background:#7fd08a}.mate.low{color:#ffb13d}.mate.low i{background:#ff5a3a}.mate.relit{color:#ffe9a0}.mate.relit i{background:#ffe9a0}
 @media(max-width:900px){#mates{bottom:104px}}
+#ground{position:absolute;left:12px;top:150px;width:212px;background:#14060ecc;padding:7px 10px 9px;font-size:18px;line-height:1.15;display:grid;gap:4px}#ground[hidden]{display:none}#ground b{font-size:17px;opacity:.75}#ground div{display:grid;grid-template-columns:20px 1fr auto;gap:8px;align-items:center}#ground canvas{width:20px;height:20px;image-rendering:pixelated}#ground i{color:#7fe08a;font-style:normal}#ground small{font-size:15px;opacity:.7;color:#f3e6cf}
 #gets{position:absolute;left:50%;bottom:132px;transform:translateX(-50%);text-align:center;font-size:22px;white-space:nowrap}
 #bar{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:8px;align-items:flex-end;max-width:calc(100vw - 16px)}
 #hp{width:min(310px,40vw)}#hpt{display:flex;justify-content:space-between}.track{height:18px;background:#2b1219;border:2px solid #0c060a}#hpf{height:100%;background:var(--ember)}
@@ -83,6 +84,7 @@ body.pad{cursor:none}body.pad .it:focus,body.pad button:focus,body.pad input:foc
  <div id="mates"></div>
  <div id="top"><div id="clock">4:00</div><div id="note"></div></div>
  <canvas id="mini" width="128" height="128"></canvas><div id="left"></div>
+ <div id="ground" hidden></div>
  <div id="gets"></div>
  <div id="bar"><div id="hp"><div id="hpt"><span id="hpn"></span><span id="gold"></span></div><div class="track"><div id="hpf"></div></div><div id="gear"></div><div id="jewels"></div></div>
  <button class="ab" id="bH"><b>Right</b><span></span><i></i></button><button class="ab" id="bQ"><b>Q</b><span></span><i></i></button><button class="ab" id="bE"><b>E</b><span></span><i></i></button><button class="ab" id="bR"><b>Space</b><span></span><i></i></button><button class="ab" id="bF"><b>F</b><span></span><i></i></button><button class="ab ready" id="bB"><b>Tab</b><span>Bag</span><i></i></button></div>

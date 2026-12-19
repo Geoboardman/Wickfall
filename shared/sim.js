@@ -233,7 +233,11 @@ export class Room {
     const res = { id: p.id, name: p.name, cls: p.cls, team: p.team, bot: p.bot, out: r.out, by: r.by, byCls: r.boss?.cls, value, gold: r.out ? p.gold : 0, loot: r.out ? items : [], worn: r.out ? [...p.gear] : [], bagged: r.out ? [...p.bag] : [], lost: r.out ? 0 : p.gold, lostItems: r.out ? 0 : items.length, kills: p.kills, dealt: Math.round(p.dealt), time: Math.round((this.k + (p.t0 || 0)) / TICK), floor: this.floor };
     this.results.push(res); p.result = res; p.alive = false;
   }
-  drop(x, y, o) { if (blocked(this.map, x, y, 4)) { const c = this.nearFloor(x, y); x = c.x; y = c.y; } const i = { id: this.id(), x, y, ...o }; this.items.set(i.id, i); return i; }
+  drop(x, y, o) { if (blocked(this.map, x, y, 4)) { const c = this.nearFloor(x, y); x = c.x; y = c.y; } if (o.k === 'gear') { // gear never lands on other gear, so every piece can be seen and stepped on by itself
+      const near = [...this.items.values()].filter(i => i.k === 'gear' && (!i.own || !o.own || i.own === o.own) && Math.hypot(i.x - x, i.y - y) < 90), free = (u, v) => near.every(i => Math.hypot(i.x - u, i.y - v) >= 17); let hit = free(x, y);
+      for (let r = 9; r < 80 && !hit; r += 9) for (let n = Math.ceil(r / 2.5), j = 0, t = r; j < n && !hit; j++) { const u = x + Math.cos(t + j * TAU / n) * r, v = y + Math.sin(t + j * TAU / n) * r; if (free(u, v) && !blocked(this.map, u, v, 4) && los(this.map, x, y, u, v)) { hit = true; x = u; y = v; break; } }
+    }
+    const i = { id: this.id(), x, y, ...o }; this.items.set(i.id, i); return i; }
   nearFloor(x, y) { for (let r = 4; r < 40; r += 4) for (let a = 0; a < TAU; a += .6) { const nx = x + Math.cos(a) * r, ny = y + Math.sin(a) * r; if (!blocked(this.map, nx, ny, 4)) return { x: nx, y: ny }; } return { x, y }; }
   rollGear(depth, cls) { const t = treasure(() => this.R(), cls, TREASURE[depth]); if (t) return { k: 'gear', ...t }; let r = this.R(), tier = LOOT[depth].findIndex(v => (r -= v) < 0); return this.gear(tier < 0 ? 1 : tier, cls); }
   gear(tier, cls, slot, sealed = tier >= 3 && this.R() < (this.rules.seal ?? SEAL.chance)) { return { k: 'gear', ...makeGear(() => this.R(), tier, cls, slot, sealed, this.rules.low) }; }
