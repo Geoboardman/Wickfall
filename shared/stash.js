@@ -13,7 +13,7 @@ export const nextCost = c => STASH.costs[c.ups] ?? null;
 
 // Gold and scrap are shared. Worn gear, stash, stash size and perks belong to one class.
 export function loadProfile(old, pick) {
-  const P = { gold: 40, scrap: 0, best: 0, raids: 0, out: 0, shop: [], load: {}, ...old, chars: { ...(old?.chars || {}) } };
+  const P = { gold: 40, scrap: 0, best: 0, raids: 0, out: 0, shop: [], gone: [], load: {}, ...old, chars: { ...(old?.chars || {}) } };
   for (const id of CLASS_IDS) P.chars[id] = { ...newChar(id), ...P.chars[id] };
   if (old && !old.chars) { // first version had one stash for everyone: it goes to the class last played
     const c = P.chars[pick]; if (old.worn) c.worn = old.worn; if (old.stash) c.stash = old.stash; if (Array.isArray(old.away)) c.worn = old.away; P.away = null;
@@ -32,13 +32,16 @@ export function loadProfile(old, pick) {
   for (const id of CLASS_IDS) P.chars[id].worn = pad(P.chars[id].worn); // saves from before jewelry had four places
   return P;
 }
+// The last few pieces sold or melted, so a mistake can be taken back
+const lose = (P, id, it, k, n) => { P[k] += n; P.gone = [...(P.gone || []), { id, it, k, n }].slice(-10); };
+export function undo(P) { const g = P.gone?.at(-1); if (!g || P[g.k] < g.n) return false; P[g.k] -= g.n; P.gone.pop(); const c = P.chars[g.id]; (c.stash.length < cap(c) ? c.stash : c.haul).push(g.it); return true; }
 export function act(P, id, from, i, what) {
   const c = P.chars[id], list = c[from], it = list?.[i]; if (!it) return false;
   const take = () => { if (from === 'worn') list[i] = null; else list.splice(i, 1); };
-  if (what === 'sell') { take(); P.gold += worth(it); return true; }
+  if (what === 'sell') { take(); lose(P, id, it, 'gold', worth(it)); return true; }
   if (what === 'open') { if (!it.sealed) return false; list[i] = { ...it }; delete list[i].sealed; return true; }
   if (it.sealed && what !== 'keep') return false; // a sealed piece can only be opened, sold or stored
-  if (what === 'melt') { take(); P.scrap += scrapOf(it); return true; }
+  if (what === 'melt') { take(); lose(P, id, it, 'scrap', scrapOf(it)); return true; }
   if (what === 'keep') { if (from === 'stash' || c.stash.length >= cap(c)) return false; take(); c.stash.push(it); return true; }
   if (what === 'wear') { if (from === 'worn' || !fits(it, id)) return false; const to = placeFor(c.worn, it), was = c.worn[to]; c.worn[to] = it; if (was) list[i] = was; else list.splice(i, 1); return true; }
   if (what === 'send') { const to = classOf(it), d = P.chars[to]; if (!d || to === id || d.stash.length >= cap(d)) return false; take(); d.stash.push(it); return true; }
@@ -47,7 +50,7 @@ export function act(P, id, from, i, what) {
 }
 export function buySpace(P, id) { const c = P.chars[id], n = nextCost(c); if (n === null || P.gold < n) return false; P.gold -= n; c.ups++; return true; }
 // Clears the haul, best pieces first. Other classes' weapons go to their own stash. What does not fit is sold, except precious gear, which waits in the haul
-export function clearHaul(P, id) { const c = P.chars[id]; let sold = 0; const left = []; for (const it of c.haul.sort((a, b) => special(b) - special(a) || b.tier - a.tier)) { const d = it.sealed || fits(it, id) ? c : P.chars[classOf(it)], to = d.stash.length < cap(d) ? d : c; if (to.stash.length < cap(to)) { to.stash.push(it); continue; } if (precious(it)) { left.push(it); continue; } P.gold += worth(it); sold++; } c.haul = left; return sold; }
+export function clearHaul(P, id) { const c = P.chars[id]; let sold = 0; const left = []; for (const it of c.haul.sort((a, b) => special(b) - special(a) || b.tier - a.tier)) { const d = it.sealed || fits(it, id) ? c : P.chars[classOf(it)], to = d.stash.length < cap(d) ? d : c; if (to.stash.length < cap(to)) { to.stash.push(it); continue; } if (precious(it)) { left.push(it); continue; } lose(P, id, it, 'gold', worth(it)); sold++; } c.haul = left; return sold; }
 export function enter(P, id) { clearHaul(P, id); const c = P.chars[id], gear = c.worn; P.raids++; P.away = { cls: id, gear }; c.worn = EMPTY(); return gear; }
 export function settle(P, id, r) { P.away = null; P.gold += r.gold; if (!r.out) return; const c = P.chars[id]; P.out++; if (r.floor === 2) P.deep = (P.deep || 0) + 1; P.best = Math.max(P.best, r.value); c.worn = pad(r.worn); c.haul.push(...r.bagged); }
 
@@ -59,6 +62,7 @@ export function makeStock(cls) { const R = Math.random, roll = slot => makeGear(
 export function apply(P, op) {
   if (!op || typeof op !== 'object' || !CLASS_IDS.includes(op.cls)) return false; const id = op.cls, c = P.chars[id], i = op.i;
   if (op.do === 'act') return ['worn', 'stash', 'haul'].includes(op.from) && Number.isInteger(i) && i >= 0 && !((op.what === 'sell' || op.what === 'melt') && !op.sure && precious(c[op.from]?.[i])) && act(P, id, op.from, i, op.what); // precious gear needs a second yes
+  if (op.do === 'undo') return undo(P);
   if (op.do === 'space') return buySpace(P, id);
   if (op.do === 'clear') { if (!c.haul.length) return false; clearHaul(P, id); return true; }
   if (op.do === 'all') { if (op.what !== 'sell' && op.what !== 'melt') return false; let n = 0; for (let k = c.haul.length; k--;) if (!precious(c.haul[k]) && act(P, id, 'haul', k, op.what)) n++; return n > 0; }
@@ -68,7 +72,7 @@ export function apply(P, op) {
   return false;
 }
 // What a player's own browser is told. Sealed pieces stay secret until opened
-export function publicProfile(P) { const veil = i => i?.sealed ? { slot: i.slot, tier: i.tier, sealed: 1 } : i, chars = {}; for (const id in P.chars) { const c = P.chars[id]; chars[id] = { ...c, stash: c.stash.map(veil), haul: c.haul.map(veil) }; } return { ...P, chars, away: null }; }
+export function publicProfile(P) { const veil = i => i?.sealed ? { slot: i.slot, tier: i.tier, sealed: 1 } : i, chars = {}; for (const id in P.chars) { const c = P.chars[id]; chars[id] = { ...c, stash: c.stash.map(veil), haul: c.haul.map(veil) }; } return { ...P, chars, gone: (P.gone || []).map(g => ({ ...g, it: veil(g.it) })), away: null }; }
 
 // A throwaway save with one of every special piece, for trying them out. The page never stores it
 export function vault() {

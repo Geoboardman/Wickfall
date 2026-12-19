@@ -1,6 +1,6 @@
 // node tools/test.js  -> rules that must never break
 import assert from 'node:assert/strict'; import { Room } from '../shared/sim.js'; import { CLASSES, CLASS_IDS, BTN, BAG, TICK, TILE, PERKS, WEAPONS, GUTTER, SQUAD, HEAR, weaponsFor, makeGear, fits, lines, statsOf, compare, CAPS, SEAL, SLOTS, worth, totals, HEAVY, JEWELS, RINGS, necksFor, legendFor, classOf, placeFor, treasure, TREASURE, itemName, itemText, makeNeck, makeRing, makeLegend, compare as cmp } from '../shared/config.js'; import { los, field, makeMap } from '../shared/map.js';
-import { loadProfile, act, apply, price, makeStock, publicProfile, buySpace, enter, settle, cap, vault, scrapOf, precious } from '../shared/stash.js';
+import { loadProfile, act, apply, price, makeStock, publicProfile, buySpace, enter, settle, cap, vault, scrapOf, precious, undo } from '../shared/stash.js';
 import { duel } from './duel.js';
 const I = (o = {}) => ({ s: ++I.n, mx: 0, my: 0, a: 0, b: 0, ...o }); I.n = 0;
 const solo = (cls, o = {}) => { const r = new Room({ seed: o.seed || 5, seats: [{ name: 'me', cls, team: 1, ...o }, { name: 'foe', cls: 'warden', team: 2 }] }); const [p, f] = [...r.players.values()]; r.mobs.clear(); p.safe = f.safe = 0; return { r, p, f, go(n, i) { while (n--) { r.input(p.id, I(i)); r.tick(); } } }; };
@@ -233,5 +233,10 @@ t('good gear is never sold or melted by accident', () => {
   c.stash = Array.from({ length: cap(c) }, () => ({ ...dull })); c.haul.push({ ...dull }); const g = P.gold; assert(o({ do: 'clear' })); assert.equal(c.haul.length, 4); assert(P.gold > g); enter(P, 'piper'); assert.equal(c.haul.length, 4);
   settle(P, 'piper', { out: true, gold: 0, value: 0, worn: [], bagged: [{ ...dull }] }); assert.equal(c.haul.length, 5);
   const n = c.haul.findIndex(x => x.tier === 4); assert(o({ do: 'act', from: 'haul', i: n, what: 'sell', sure: 1 })); assert(!c.haul.some(x => x.tier === 4));
+});
+t('a sale or a melt can be undone', () => {
+  const P = loadProfile(null, 'piper'), c = P.chars.piper, o = x => apply(P, { cls: 'piper', ...x }), n = c.stash.length, g = P.gold, s = P.scrap, [a, b] = c.stash; assert(!o({ do: 'undo' }));
+  assert(o({ do: 'act', from: 'stash', i: 0, what: 'sell' })); assert(o({ do: 'act', from: 'stash', i: 0, what: 'melt' })); assert(o({ do: 'undo' })); assert(o({ do: 'undo' })); assert.deepEqual([P.gold, P.scrap, c.stash.length], [g, s, n]); assert.deepEqual(c.stash, [b, a]); assert(!undo(P));
+  o({ do: 'act', from: 'stash', i: 0, what: 'sell' }); P.gold = 0; assert(!o({ do: 'undo' })); c.haul = [{ slot: 2, tier: 3, q: .77, mod: 'stout', mq: .5, sealed: 1 }]; assert(o({ do: 'act', from: 'haul', i: 0, what: 'sell', sure: 1 })); assert(!JSON.stringify(publicProfile(P)).includes('.77')); // a sold seal stays secret
 });
 console.log(n + ' checks passed');

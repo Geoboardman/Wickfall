@@ -76,3 +76,4 @@ Saves live in `profiles.json` beside the project, one per browser. Copy that fil
 
 ## Good gear is protected
 Hallowed and better, sealed, special and star-rolled Fine pieces (`precious` in `shared/stash.js`) ask before they are sold or melted, as does anything you are wearing. The bulk buttons skip them, and when the stash is full they wait in the haul instead of being sold.
+Right click equips and never sells, sends or drops. The last ten sales and melts can be undone (`undo` in `shared/stash.js`).
